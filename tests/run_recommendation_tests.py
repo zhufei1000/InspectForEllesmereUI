@@ -26,6 +26,7 @@ print("All workspace Lua files parse under Lua 5.1")
 data_runtime=LuaRuntime(unpack_returned_tuples=True)
 data_runtime.globals().TEST_DATA_MODULES=data_runtime.table_from([p.relative_to(ROOT).as_posix() for p in sorted((ROOT/"GearData").glob("spec_*.lua"))])
 data_runtime.eval('assert(loadfile("tests/data_loading_runtime.lua"))')()
+LuaRuntime(unpack_returned_tuples=True).eval('assert(loadfile("tests/upgrade_runtime.lua"))')()
 for locale in ("enUS","zhCN","zhTW","ruRU","deDE","frFR","esES","esMX","koKR","itIT","ptBR"):
     entry_runtime=LuaRuntime(unpack_returned_tuples=True)
     entry_run=entry_runtime.eval('assert(loadfile("tests/settings_entry_runtime.lua"))')

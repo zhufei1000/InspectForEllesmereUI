@@ -9,10 +9,7 @@ local addon, ns = ...
 local LibItemInfo = LibStub:GetLibrary("LibItemInfo.7000")
 local GetSpecializationAPI = C_SpecializationInfo and C_SpecializationInfo.GetSpecialization or GetSpecialization
 local GetSpecializationInfoAPI = C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo or GetSpecializationInfo
-local Readable = ns.Readable or function(value)
-    if issecretvalue and issecretvalue(value) then return nil end
-    return value
-end
+local Readable = ns.Readable
 
 local allowedStats = {
     [ITEM_MOD_INTELLECT_SHORT] = true,
@@ -110,8 +107,10 @@ function ShowInspectItemStatsFrame(frame, unit)
         expandButton:GetNormalTexture():SetTexCoord(12/32, 0, 0, 12/32)
         expandButton:SetScript("OnClick", function(self)
             local parent = self:GetParent()
-            ToggleFrame(parent.statsFrame)
-            if (parent.statsFrame:IsShown()) then
+            if parent.statsFrame:IsShown() then
+                parent.statsFrame:Hide()
+            else
+                parent.statsFrame:Show()
                 ShowInspectItemStatsFrame(parent, parent.unit)
             end
         end)
@@ -165,10 +164,7 @@ function ShowInspectItemStatsFrame(frame, unit)
     table.insert(baseInfo, {label = STAT_AVERAGE_ITEM_LEVEL, iv = format("%.1f",inspectItemLevel), pv = format("%.1f",playerItemLevel) })
     local inspectHealth, playerHealth = Readable(UnitHealthMax(unit)), Readable(UnitHealthMax("player"))
     table.insert(baseInfo, {label = HEALTH, iv = inspectHealth and AbbreviateLargeNumbers(inspectHealth) or "-", pv = playerHealth and AbbreviateLargeNumbers(playerHealth) or "-" })
-    -- Disabled for now: querying inspected-unit mana in this paperdoll path can taint.
-    -- local inspectMana = UnitPowerMax(unit, 0) or 0
-    -- local playerMana = UnitPowerMax("player", 0) or 0
-    -- table.insert(baseInfo, {label = MANA, iv = inspectMana > 0 and AbbreviateLargeNumbers(inspectMana) or "-", pv = playerMana > 0 and AbbreviateLargeNumbers(playerMana) or "-" })
+    -- Reading inspected mana here can taint the paper doll.
     local index = 1
     for _, v in pairs(baseInfo) do
         local row = EnsureStatRow(index)
@@ -229,7 +225,8 @@ end
 
 hooksecurefunc("ShowInspectItemListFrame", function(unit, parent, itemLevel, maxLevel)
     local frame = parent.inspectFrame
-    if (not frame) then return end
+    if not frame or not parent:IsShown() or not frame:IsShown() or frame.unit ~= unit
+        or (frame.IsVisible and not frame:IsVisible()) then return end
     if (unit == "player") then return end
     if (InspectForEllesmereUIDB and not InspectForEllesmereUIDB.ShowItemStats) then
         if (frame.statsFrame) then frame.statsFrame:Hide() end

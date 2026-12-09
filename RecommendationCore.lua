@@ -52,34 +52,55 @@ function R:RefreshSidebars()
     if not ShowInspectItemListFrame then return end
     for frame in pairs(self.frames) do
         if frame.unit and frame:IsShown() and frame:GetParent() then
-            ShowInspectItemListFrame(frame.unit, frame:GetParent())
+            ShowInspectItemListFrame(frame.unit, frame:GetParent(), frame.itemLevel)
         end
     end
 end
 
-function R:RequestRefresh()
-    if not self.panel or not self.panel:IsShown() or self.pending then return end
-    if InCombatLockdown() then self.dirty=true; return end
+function R:RequestRefresh(area)
+    if not self.panel or not self.panel:IsShown() then return end
+    if InCombatLockdown() then self.dirty = true; return end
+    self.refreshAreas = self.refreshAreas or {}
+    self.refreshAreas[area or "full"] = true
+    if self.pending then return end
     self.pending = C_Timer.NewTimer(0.1, function()
-        R.pending=nil
-        if R.panel and R.panel:IsShown() then R:Refresh() end
+        local areas = R.refreshAreas
+        R.pending, R.refreshAreas = nil, nil
+        if R.panel and R.panel:IsShown() then R:Refresh(areas) end
     end)
 end
 
 function R:StopRefresh()
     if self.pending then self.pending:Cancel(); self.pending=nil end
-    self.itemRequests = {}
+    self.refreshAreas, self.dirty = nil, nil
+end
+
+local requests, requestIDs, nextRequest = {}, {}, 1
+local requestLimit = 512
+
+function R:RequestItem(itemID, source)
+    if not self.C.Number(itemID) or itemID <= 0 or not C_Item.RequestLoadItemDataByID then return end
+    local now = GetTime and GetTime() or 0
+    local request = requests[itemID]
+    if not request then
+        local previous = requestIDs[nextRequest]
+        if previous then requests[previous] = nil end
+        request = {retryAt = now}
+        requests[itemID], requestIDs[nextRequest] = request, itemID
+        nextRequest = nextRequest % requestLimit + 1
+    end
+    request[source] = true
+    if request.retryAt <= now then
+        request.retryAt = now + 30
+        C_Item.RequestLoadItemDataByID(itemID)
+    end
 end
 
 function R:Item(itemID)
-    local name, link, icon = self.C.Item(itemID, false)
-    if not name and itemID and not self.itemRequests[itemID] then
-        self.itemRequests[itemID] = true
-        self.C.Item(itemID, true)
-    end
-    return name, link, icon
+    local name, link, icon, quality = self.C.Item(itemID)
+    if not name then self:RequestItem(itemID, "panel") end
+    return name, link, icon, quality
 end
-R.itemRequests = {}
 
 --Verified IDs resolve through the client, never through scraped English names.
 function R:ItemLabel(itemID, fallback)
@@ -108,7 +129,15 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("INSPECT_READY")
 events:RegisterEvent("TRAIT_CONFIG_UPDATED")
 events:RegisterEvent("PLAYER_TALENT_UPDATE")
+events:RegisterEvent("BAG_UPDATE_DELAYED")
+events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("PLAYER_LEVEL_UP")
+events:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
+events:RegisterEvent("ITEM_CONVERSION_DATA_READY")
 events:SetScript("OnEvent", function(_, event, arg)
+    if event == "PLAYER_LOGIN" and R.RestoreRecommendationMode then R:RestoreRecommendationMode() end
+    if R.GearUpgradeOnEvent and R:GearUpgradeOnEvent(event, arg) then return end
     if event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE" or event == "PLAYER_SPECIALIZATION_CHANGED" then
         R.C.InvalidateTraitSelection()
     end
@@ -117,10 +146,15 @@ events:SetScript("OnEvent", function(_, event, arg)
         return
     end
     if event == "ITEM_DATA_LOAD_RESULT" then
-        if not R.C.Safe(arg) or not R.itemRequests[arg] then return end
-        -- Keep completed requests marked for this open session, including failures.
+        if not R.C.Number(arg) then return end
+        local request = requests[arg]
+        if not request then return end
+        local panel, upgrade = request.panel, request.upgrade
+        request.panel, request.upgrade = nil, nil
+        if upgrade and R.InvalidateGearUpgrades then R:InvalidateGearUpgrades() end
+        if not panel then return end
     elseif event == "ADDON_LOADED" then
-        if not R.C.Safe(arg) or not (arg:match("^QFXGearData") or arg:match("^QFXConsumableData")) then return end
+        if not R.C.Safe(arg) or type(arg) ~= "string" or not (arg:match("^QFXGearData") or arg:match("^QFXConsumableData")) then return end
     elseif event == "PLAYER_SPECIALIZATION_CHANGED" then
         if not R.C.Safe(arg) or arg ~= "player" then return end
     elseif event == "INSPECT_READY" then
@@ -130,5 +164,14 @@ events:SetScript("OnEvent", function(_, event, arg)
         or (event == "PLAYER_REGEN_ENABLED" and R.sidebarDirty) then
         R:RefreshSidebars()
     end
-    R:RequestRefresh()
+    if event == "COMBAT_RATING_UPDATE" then
+        R:RequestRefresh("stats")
+    elseif event == "BAG_UPDATE_DELAYED" then
+        R:RequestRefresh("gear")
+    elseif event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE" then
+        R:RequestRefresh("traits")
+        R:RequestRefresh("stats")
+    else
+        R:RequestRefresh()
+    end
 end)

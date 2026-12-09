@@ -1,0 +1,146 @@
+name: Refresh Archon data
+
+# 抓 Archon -> 解析 -> 构建 GearData -> 跑测试 -> 数据变化才提交。
+# 抓取依赖非数据中心出口: 配置 ARCHON_PROXY secret(住宅代理) 才能稳定过 Cloudflare;
+# 没有代理时会在人机验证处快速失败, 不会空转 60 分钟。
+
+on:
+  schedule:
+    # 09:30 Asia/Shanghai。cron 一律按 UTC, 且高峰会延迟几分钟到几十分钟。
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 只抓前 N 个页面(试跑用), 0 = 全部
+        default: '0'
+      min_pages:
+        description: 少于该页数视为抓取失败
+        default: '300'
+      commit:
+        description: 数据变化时提交到默认分支
+        type: boolean
+        default: true
+  repository_dispatch:
+    types: [archon-pages-ready]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: archon-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ARCHON_PROXY: ${{ secrets.ARCHON_PROXY }}
+      INPUT_LIMIT: ${{ inputs.limit || '0' }}
+      INPUT_MIN_PAGES: ${{ inputs.min_pages || '300' }}
+      INPUT_COMMIT: ${{ github.event_name != 'workflow_dispatch' || inputs.commit }}
+      PAYLOAD_ASSET: ${{ github.event.client_payload.asset }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: true   # 提交步骤要用 GITHUB_TOKEN 推回默认分支
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Lua test dependency
+        run: python -m pip install -r tests/requirements.txt
+
+      - name: Install Playwright and Chromium
+        working-directory: tools/local_archon/fetch
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Take pages from a local fetch run
+        if: github.event_name == 'repository_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ -n "$PAYLOAD_ASSET" ] || { echo "::error::client_payload.asset is missing"; exit 1; }
+          mkdir -p tools/local_archon/in/auto
+          gh release download data-intake --pattern "$PAYLOAD_ASSET" --dir . --clobber
+          tar -xzf "$PAYLOAD_ASSET" -C tools/local_archon/in/auto
+          ls tools/local_archon/in/auto/*.html | wc -l
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Fetch Archon pages
+        id: fetch
+        continue-on-error: true
+        working-directory: tools/local_archon/fetch
+        shell: bash
+        run: |
+          set -euo pipefail
+          common=(--browser chromium --workers 6 --min-delay 1 --max-delay 3 --limit "${INPUT_LIMIT:-0}")
+          if [ -n "$ARCHON_PROXY" ]; then
+            # Headless Chromium is fingerprinted and gets HTTP 403 from Cloudflare;
+            # a virtual display + real headed Chromium behaves like a desktop browser.
+            command -v xvfb-run >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq xvfb; }
+            xvfb-run -a node fetch_archon.js "${common[@]}" --no-human-wait --proxy "$ARCHON_PROXY"
+          else
+            echo "::warning::ARCHON_PROXY is not configured; expecting a Cloudflare block."
+            node fetch_archon.js --ci "${common[@]}"
+          fi
+
+      - name: Build and compare recommendation data
+        id: build
+        working-directory: tools/local_archon
+        shell: bash
+        run: |
+          set -euo pipefail
+          python ci_build.py --min-pages "${INPUT_MIN_PAGES:-300}" --report build-report.json
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          report = json.loads(open("build-report.json", encoding="utf-8").read())
+          print("changed=" + str(report["changed"]).lower())
+          print("deployed=" + str(report["deployed"]).lower())
+          print("pages=" + str(report["pages"]))
+          PY
+
+      - name: Test Lua and recommendation data
+        run: python tests/run_recommendation_tests.py --lazy-dir GearData --real-data --aggregate
+
+      - name: Build and verify installable ZIP
+        run: |
+          python tools/package_recommendations.py
+          python tools/verify_packages.py dist/*.zip
+
+      - name: Summarize
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Archon refresh"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "| --- | --- |"
+            echo "| pages | ${{ steps.build.outputs.pages || 'n/a' }} |"
+            echo "| changed | ${{ steps.build.outputs.changed || 'n/a' }} |"
+            echo "| fetch | ${{ steps.fetch.outcome }} |"
+            echo "| proxy | ${{ env.ARCHON_PROXY != '' && 'configured' || 'missing' }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit changed data
+        if: steps.build.outputs.changed == 'true' && env.INPUT_COMMIT == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A GearData
+          if git diff --cached --quiet; then
+            echo "no staged change; nothing to commit"
+            exit 0
+          fi
+          files="$(git diff --cached --name-only | wc -l | tr -d ' ')"
+          git commit -m "data: refresh Archon snapshots ($(date -u +%F), $files files)"
+          git push

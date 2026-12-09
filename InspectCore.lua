@@ -24,7 +24,7 @@ function ns.GetReadableInspectSpecID(unit)
     if type(id) == "number" and id > 0 then return id end
 end
 
-local guids, inspecting = {}, false
+local guids = {}
 local guidOrder, MAX_GUIDS = {}, 100 --缓存有上限，超出按插入顺序移除最旧
 
 -- Global API @trigger UNIT_REINSPECT_READY
@@ -41,8 +41,8 @@ function ReInspect(unit)
         data      = data,
         unit      = unit,
         onExecute = function(self)
+            if Readable(UnitGUID(self.unit)) ~= self.data.guid then return true end
             local count, ilevel, _, weaponLevel, isArtifact, maxLevel = LibItemInfo:GetUnitItemLevel(self.unit)
-            if (ilevel <= 0) then return true end
             if (count == 0 and ilevel > 0) then
                 self.data.timer = time()
                 self.data.ilevel = ilevel
@@ -70,11 +70,6 @@ function GetInspectSpec(unit)
     end
     return Readable(specName) or ""
 end
-
--- Clear
-hooksecurefunc("ClearInspectPlayer", function()
-    inspecting = false
-end)
 
 -- @trigger UNIT_INSPECT_STARTED
 hooksecurefunc("NotifyInspect", function(unit)
@@ -107,8 +102,6 @@ hooksecurefunc("NotifyInspect", function(unit)
     if (not data.realm) then
         data.realm = GetRealmName()
     end
-    data.expired = time() + 3
-    inspecting = data
     LibEvent:trigger("UNIT_INSPECT_STARTED", data)
 end)
 
@@ -122,34 +115,23 @@ LibEvent:attachEvent("INSPECT_READY", function(this, guid)
         timer     = 0.3,
         elasped   = 0.3,
         expired   = GetTime() + 5,
-        repeats   = 1,  -- 12.x优先首帧完成，缺数据时由任务循环重试
         data      = guids[guid],
-        onTimeout = function(self) inspecting = false end,
         onExecute = function(self)
-            local count, ilevel, _, weaponLevel, isArtifact, maxLevel = LibItemInfo:GetUnitItemLevel(self.data.unit)
-            if (ilevel <= 0) then return true end
-            if (count == 0 and ilevel > 0) then
-                --if (UnitIsVisible(self.data.unit) or self.data.ilevel == ilevel) then
-                    self.repeats = self.repeats - 1
-                    if (self.repeats <= 0) then
-                        self.data.timer = time()
-                        self.data.name = Readable(UnitName(self.data.unit))
-                        self.data.class = Readable(select(2, UnitClass(self.data.unit)))
-                        self.data.ilevel = ilevel
-                        self.data.maxLevel = maxLevel
-                        self.data.spec = GetInspectSpec(self.data.unit)
-                        self.data.hp = Readable(UnitHealthMax(self.data.unit))
-                        self.data.weaponLevel = weaponLevel
-                        self.data.isArtifact = isArtifact
-                        LibEvent:trigger("UNIT_INSPECT_READY", self.data)
-                        inspecting = false
-                        return true
-                    end
-                --else
-                --    self.data.ilevel = ilevel
-                --    self.data.maxLevel = maxLevel
-                --end
-            end
+            local data = self.data
+            if Readable(UnitGUID(data.unit)) ~= data.guid then return true end
+            local count, ilevel, _, weaponLevel, isArtifact, maxLevel = LibItemInfo:GetUnitItemLevel(data.unit)
+            if count ~= 0 or ilevel <= 0 then return end
+            data.timer = time()
+            data.name = Readable(UnitName(data.unit))
+            data.class = Readable(select(2, UnitClass(data.unit)))
+            data.ilevel = ilevel
+            data.maxLevel = maxLevel
+            data.spec = GetInspectSpec(data.unit)
+            data.hp = Readable(UnitHealthMax(data.unit))
+            data.weaponLevel = weaponLevel
+            data.isArtifact = isArtifact
+            LibEvent:trigger("UNIT_INSPECT_READY", data)
+            return true
         end,
     })
 end)

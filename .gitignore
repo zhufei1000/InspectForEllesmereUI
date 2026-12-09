@@ -8,6 +8,27 @@ __pycache__/
 !/tools/package_recommendations.py
 !/tools/verify_packages.py
 !/tools/upload_curseforge.py
+# Archon refresh pipeline: .github/workflows/archon-refresh.yml runs these in CI.
+!/tools/local_archon/
+/tools/local_archon/*
+!/tools/local_archon/ci_build.py
+!/tools/local_archon/parse_archon_auto.py
+!/tools/local_archon/build_archon_data.py
+!/tools/local_archon/fetch/
+/tools/local_archon/fetch/*
+!/tools/local_archon/fetch/fetch_archon.js
+!/tools/local_archon/fetch/urls.json
+!/tools/local_archon/fetch/package.json
+!/tools/local_archon/fetch/package-lock.json
+!/tools/local_archon/fetch/sources/
+/tools/local_archon/fetch/sources/*
+!/tools/local_archon/fetch/sources/*.csv
+# Never commit captured pages, generated output, browser session or node modules.
+/tools/local_archon/fetch/node_modules/
+/tools/local_archon/fetch/.browser-profile/
+/tools/local_archon/fetch/samples/
+/tools/local_archon/in/
+/tools/local_archon/out/
 /.zcode/
 /DataAddons/
 /collectors/

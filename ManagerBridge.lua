@@ -26,28 +26,12 @@ local function Text(en, cn, tw)
     return locale == "zhCN" and cn or locale == "zhTW" and tw or en
 end
 
-local function DB()
-    local db = rawget(_G, "InspectForEllesmereUIDB")
-    if not db then
-        db = {}
-        _G.InspectForEllesmereUIDB = db
-    end
-    return db
-end
-
-local function Get(key, default)
-    local value = DB()[key]
-    if value == nil then return default end
-    return value
+local function Get(key)
+    return ns.GetSetting(key)
 end
 
 local function Set(key, value)
-    DB()[key] = value
-end
-
-local function Trigger(event, ...)
-    local lib = LibStub and LibStub("LibEvent.7000", true)
-    if lib and type(lib.trigger) == "function" then lib:trigger(event, ...) end
+    ns.SetSetting(key, value)
 end
 
 local AnchorOptions
@@ -76,77 +60,71 @@ function ns.GetSettingsDefinition(context)
     if definition then return definition end
     definition = { external = true, tabs = {
         { key = "itemlevel", title = Text("Item level", "物品等级", "物品等級"), build = function(page)
-            local levelOn = function() return Get("EnableItemLevel", true) end
+            local levelOn = function() return Get("EnableItemLevel") end
             local child = { getEnabled = levelOn }
             local s = page:NewSection(Text("Item level", "物品等级", "物品等級"))
             s:Check(L.EnableItemLevel or "EnableItemLevel", levelOn,
                 function(on) Set("EnableItemLevel", on) end)
             s:Check(L.ShowColoredItemLevelString or "ShowColoredItemLevelString",
-                function() return Get("ShowColoredItemLevelString", false) end,
+                function() return Get("ShowColoredItemLevelString") end,
                 function(on) Set("ShowColoredItemLevelString", on) end, nil, child)
             s:Check(L.ShowItemSlotString or "ShowItemSlotString",
-                function() return Get("ShowItemSlotString", true) end,
+                function() return Get("ShowItemSlotString") end,
                 function(on) Set("ShowItemSlotString", on) end, nil, child)
             s:Check(L.Other or "Other",
-                function() return Get("EnableItemLevelOther", true) end,
+                function() return Get("EnableItemLevelOther") end,
                 function(on) Set("EnableItemLevelOther", on) end, nil, child)
             s:Check(L.AltEquipment or "AltEquipment",
-                function() return Get("EnableItemLevelAltEquipment", true) end,
+                function() return Get("EnableItemLevelAltEquipment") end,
                 function(on) Set("EnableItemLevelAltEquipment", on) end, nil, child)
             s:Check(L.GuildNews or "GuildNews",
-                function() return Get("EnableItemLevelGuildNews", true) end,
+                function() return Get("EnableItemLevelGuildNews") end,
                 function(on) Set("EnableItemLevelGuildNews", on) end, nil, child)
             page:AddSection(s)
         end },
         { key = "panel", title = Text("Inspect panel", "观察面板", "觀察面板"), build = function(page)
-            local sheetOn = function() return Get("ShowInspectItemSheet", true) end
+            local sheetOn = function() return Get("ShowInspectItemSheet") end
             local child = { getEnabled = sheetOn }
             local s = page:NewSection(Text("Inspect panel", "观察面板", "觀察面板"))
             s:Check(L.ShowInspectAngularBorder or "ShowInspectAngularBorder",
-                function() return Get("ShowInspectAngularBorder", false) end,
+                function() return Get("ShowInspectAngularBorder") end,
                 function(on) Set("ShowInspectAngularBorder", on) end)
             s:Check(L.ShowInspectColoredLabel or "ShowInspectColoredLabel",
-                function() return Get("ShowInspectColoredLabel", true) end,
+                function() return Get("ShowInspectColoredLabel") end,
                 function(on) Set("ShowInspectColoredLabel", on) end)
             s:Check(L.ShowCharacterItemSheet or "ShowCharacterItemSheet",
-                function() return Get("ShowCharacterItemSheet", true) end,
+                function() return Get("ShowCharacterItemSheet") end,
                 function(on) Set("ShowCharacterItemSheet", on) end)
             s:Check(L.ShowInspectItemSheet or "ShowInspectItemSheet", sheetOn,
                 function(on) Set("ShowInspectItemSheet", on) end)
             s:Check(L.ShowOwnFrameWhenInspecting or "ShowOwnFrameWhenInspecting",
-                function() return Get("ShowOwnFrameWhenInspecting", false) end,
+                function() return Get("ShowOwnFrameWhenInspecting") end,
                 function(on) Set("ShowOwnFrameWhenInspecting", on) end, nil, child)
             s:Check(L.ShowItemStats or "ShowItemStats",
-                function() return Get("ShowItemStats", false) end,
+                function() return Get("ShowItemStats") end,
                 function(on) Set("ShowItemStats", on) end, nil, child)
             s:Check(L.ShowUpgradeInfo or "ShowUpgradeInfo",
-                function() return Get("ShowUpgradeInfo", true) end,
+                function() return Get("ShowUpgradeInfo") end,
                 function(on) Set("ShowUpgradeInfo", on) end, nil, child)
             s:Check(L.ShowInspectItemSetSummary or "ShowInspectItemSetSummary",
-                function() return Get("ShowInspectItemSetSummary", true) end,
+                function() return Get("ShowInspectItemSetSummary") end,
                 function(on) Set("ShowInspectItemSetSummary", on) end, nil, child)
             page:AddSection(s)
         end },
         { key = "gear", title = Text("Gear info", "装备信息", "裝備資訊"), build = function(page)
             local s = page:NewSection(Text("Gear info", "装备信息", "裝備資訊"))
             s:Check(L.ShowGemAndEnchant or "ShowGemAndEnchant",
-                function() return Get("ShowGemAndEnchant", true) end,
+                function() return Get("ShowGemAndEnchant") end,
                 function(on) Set("ShowGemAndEnchant", on) end)
             s:Check(L.ShowGearDurability or "ShowGearDurability",
-                function() return Get("ShowGearDurability", true) end,
-                function(on)
-                    Set("ShowGearDurability", on)
-                    Trigger("GEAR_DURABILITY_DISPLAY_CHANGED")
-                end)
+                function() return Get("ShowGearDurability") end,
+                function(on) Set("ShowGearDurability", on) end)
             s:Dropdown(L.GearDurabilityAnchorPoint or "GearDurabilityAnchorPoint",
-                function() return Get("GearDurabilityAnchorPoint", "BOTTOM") end,
-                function(value)
-                    Set("GearDurabilityAnchorPoint", value)
-                    Trigger("ANCHOR_POINT_CHANGED", "GearDurabilityAnchorPoint", value)
-                end, GetAnchorOptions())
+                function() return Get("GearDurabilityAnchorPoint") end,
+                function(value) Set("GearDurabilityAnchorPoint", value) end, GetAnchorOptions())
             if (GetLocale and GetLocale():sub(1, 2) == "zh") then
                 s:Check(L.ShowPluginGreenState or "ShowPluginGreenState",
-                    function() return Get("ShowPluginGreenState", false) end,
+                    function() return Get("ShowPluginGreenState") end,
                     function(on) Set("ShowPluginGreenState", on) end)
             end
             page:AddSection(s)
@@ -159,7 +137,7 @@ end
 local nativeSlash = SlashCmdList and SlashCmdList.InspectForEllesmereUI
 if type(nativeSlash) == "function" then
     SlashCmdList.InspectForEllesmereUI = function(msg, editbox)
-        if ns.TryOpenManager() then return end
+        if not (msg and msg:find("%S")) and ns.TryOpenManager() then return end
         return nativeSlash(msg, editbox)
     end
 end

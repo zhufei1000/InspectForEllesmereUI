@@ -1,0 +1,139 @@
+==============================================================================
+Inspect for EllesmereUI —— 问题汇总清单
+版本：v2.3.58（Interface 120100 / 120007 / 120105 / 120107）
+审计日期：2026-12-09
+审计对象：D:\我发布的插件\InspectForEllesmereUI（活动工作区）
+范围：13 个主文件 + 5 个 lib + 2 个数据入口；不含 archive/ dist/ tools/ tests/
+方法：80/80 lua 语法编译通过；全库 grep 交叉验证；12.1.7.71263 API 快照核对
+统计：性能 21 条（高 8 / 中高 2 / 中 7 / 低 4）
+      BUG  21 条（高 2 / 中高 1 / 中 9 / 低 9）
+      无效与冗余 26 条（中 5 / 低 21）
+      待客户端实测 3 条
+说明：本清单为只读静态审计结果，未改动任何文件。
+==============================================================================
+
+【级别图例】高 = 用户可感知的性能/功能问题，尽快修
+            中高 = 特定场景明显（如开面板、拾取）
+            中 = 固定浪费或显示错误
+            低 = 潜在缺陷、可读性/维护性问题
+
+
+==============================================================================
+一、性能问题（P）
+==============================================================================
+
+[P01] 高｜libs/LibItemInfo.lua:181-205｜GetUnitItemLevel 零缓存，每次 16 槽 ×(UnitExists+GetInventoryItemLink+2×GetItemInfo+GetDetailedItemLevelInfo+GetItemStats)≈80–100 次 C 调用；一次观察被调用 3–4 次（InspectUnit.lua:639、InspectUnitStats.lua:160/162、InspectCore.lua:44/129、RecommendationCompat.lua:163）。修：按 UnitGUID+装备签名做一格缓存。
+[P02] 高｜RecommendationCore.lua:55｜RefreshSidebars 调 ShowInspectItemListFrame 时不传 ilevel，导致 frame.itemLevel=nil，InspectUnitStats.lua:156-161 只好再算一遍装等。修：透传 frame.itemLevel。
+[P03] 高｜InspectUnitGemAndEnchant.lua:263、InspectUnitStats.lua:230、InspectUnitSpecialization.lua:12｜三个 hooksecurefunc("ShowInspectItemListFrame") 叠加，一次显示 = 4 次 17 槽遍历；且钩子不判 IsShown，关闭观察窗后仍全量刷新。修：首行加 frame:IsShown() 与 frame.unit==unit 守卫。
+[P04] 高｜InspectUnitGemAndEnchant.lua:246-288｜QueueRefresh 以 0.2s 周期重跑 RefreshGems，gemRetryUntil=+4s → 约 20 轮；每轮 17 槽 ×(C_TooltipInfo.GetInventoryItem+TooltipUtil.SurfaceArgs+GetItemStats+最多 4×GetItemGem/GetItemGemID)。修：elasped 0.5、窗口 2s、已请求 itemID 不再计入 pending。
+[P05] 高｜EllesmereSkin.lua:36-57｜Skin.GemIcon 每次都无条件 SetBackdrop 或 pp.CreateBorder（重布局），在 P04 的 20 轮里被放大。修：按品质做脏检查（icon.skinQuality）。
+[P06] 高｜InspectUnit.lua:120-153（调用点 :434）｜FormatInspectItemText 每槽每次刷新都跑正则 IsVenomforged、GetItemCraftedQualityInfo/ByItemInfo、GetItemUpgradeInfo、gsub 去图标、format；17 槽≈34 次 C 调用+约 85 次字符串分配，而结果只取决于 link 与设置。修：按 link 缓存最终文本（有界 200 条）。
+[P07] 高｜RecommendationPanel.lua:472-476 + RecommendationCore.lua:100-141｜面板每次事件都全量重绘（4 属性行+4 输入框+3 分隔符+4 宝石+6 符文+12 消耗品+17 装备行+Layout），触发源是 15 个事件经 0.1s 合并。修：按脏区分区（属性/装备/消耗品/符文）。
+[P08] 高｜RecommendationUpgradeDisplay.lua:177-179、197-202 + RecommendationUpgrades.lua:703-714｜BAG_UPDATE_DELAYED / CURRENCY_DISPLAY_UPDATE / ITEM_CONVERSION_DATA_READY / 每条 ITEM_DATA_LOAD_RESULT 都 generation+1、context=nil，并重绘原生背包+EllesmereUI 背包+Baganator。修：0.2–0.3s 节流合并成一次。
+[P09] 中高｜RecommendationPanel.lua:161-169、467、720｜Layout() 每次刷新都 ClearAllPoints+SetPoint，且先 SetScale(1) 再 SetScale(scale)（整树布局两次）；Open 时 Layout 被跑两遍。修：缓存 right/UIParent 尺寸，删 SetScale(1)，Open 去掉多余 Layout。
+[P10] 中｜InspectUnit.lua:155-193｜套装摘要默认开启（Options.lua:29），每槽 {pcall(GetItemInfoAPI, link)} 建 18 元素表，并对每个 set 调 C_LootJournal.GetItemSetItems 全扫 invType。修：按 link 缓存 setID、按 setID 缓存 maxPieces。
+[P11] 中｜InspectUnit.lua:488-548｜每行布局无脏检查：约 119 次 ClearAllPoints/SetPoint + 约 85 次 GetStringWidth，目标未变也全做。修：把 (labelWidth,badgeWidth,digitCount,levelWidth,nameX,nameWidth) 存 frame.layout，全等跳过。
+[P12] 中｜EllesmereSkin.lua:67-81｜Skin.Pixel 每次调用 frame:GetEffectiveScale()（遍历父级），每行 6–8 次。修：面板内预算一次 scale 传入。
+[P13] 中｜InspectUnit.lua:415/419 + InspectUnitGemAndEnchant.lua:170｜同一槽位 GetInventoryItemLink 一次重建读 2–3 次（slotCache 里已有 link 却不用）。修：统一用 frame.slotCache[slot].link。
+[P14] 中｜RecommendationPanel.lua:670-695｜消耗品行每行约 4×GetItemInfo + 4×TradeSkill 查询（CraftedQualityAtlas→GetItemCraftedQualityInfo→CraftedQuality×2），且 name/name2 赋值后未使用。修：复用已取的 name；按 itemID 做刷新内 memo；只在制造业品质时查 atlas。
+[P15] 中｜RecommendationGear.lua:295、60-66、88｜装备行约 17 次 GetItemCount(itemID,true,false,true)（含银行/材料银行）＋每行多次 UpgradeRank/HasBISBelow 线性扫（UpgradeRank 最多 12 项）。修：刷新内 ownedCache / rankCache memo。
+[P16] 中｜RecommendationUpgrades.lua:650-665｜武器搭配对每个候选遍历全部背包（O(候选×背包)），每对跑 FitsSlot/CanEquip/WeaponSpecMatches。修：按 partnerSlot 预建索引，或缓存 WeaponSpecMatches 结果。
+[P17] 中｜Options.lua:263-272、96-99、247-261｜设置页在文件加载期就创建全部控件（约 30 个 frame），VARIABLES_LOADED 再跑 InitCheckbox；遍历用 GetNumChildren+GetChildren() 每次新建表（O(n²)）。修：延迟到首次打开；改 ipairs(self:GetChildren())。
+[P18] 低｜RecommendationCore.lua:63｜每次合并窗口结束都新建 C_Timer 对象。修：常驻 0.1s ticker（面板显示时启停）。
+[P19] 低｜RecommendationPanel.lua:549/586-604/712、RecommendationStats.lua:58-59、RecommendationCompat.lua:149-150｜每刷新新建 gemList/selectedRunes/byRow/wanted/equipped/order/seen/keys/values 等临时表。修：模块级 scratch 表 + wipe()。
+[P20] 低｜RecommendationCompat.lua:259-268｜TraitSelection 缓存未命中时扫 systemID=1..100（已有 omniumSystemID 缓存，但 wanted 集合变化就重扫）。修：命中即早退 + 缩范围。
+[P21] 低｜GearData/spec_*.lua（42 文件约 1.1 MB）｜每次加载都要解析（数据本身是闭包懒实例化，设计正确，只付解析成本）。修：可接受；在意启动时间可改分包（DataAddons/ 已有此路径）。
+
+
+==============================================================================
+二、BUG（B）
+==============================================================================
+
+[B01] 高｜PluginGreenState.lua:70-73 + InspectUnit.lua:316 + Options.lua:82｜槽位名只在创建时写一次（:316），绿字模式在创建时清空后永不回填：创建时开着→关掉后左列永久空白（68px 空白块），只能 /reload；创建时关着→后来打开则完全无效；复选框无 checkedFunc/uncheckedFunc。修：在行刷新循环里按开关写名称（创建时存 itemframe.slotName），并补回调。
+[B02] 高｜ManagerBridge.lua:159-165｜斜杠命令包装器不看 msg：装了 QFXAddonManager 时 /ifeui threshold 5 只会打开管理中心，SetUpgradeTolerance 永不执行，用户以为设置成功。修：if (msg == nil or msg == "") and ns.TryOpenManager() then return end。
+[B03] 中高｜RecommendationCore.lua:119 + RecommendationUpgradeDisplay.lua:177-202｜GearUpgradeOnEvent 对 BAG_UPDATE_DELAYED/CURRENCY_DISPLAY_UPDATE/ITEM_CONVERSION_DATA_READY/PLAYER_LOGIN 返回 true，Core 提前 return，跳过 RequestRefresh：面板开着时刚捡到推荐装备，"未获取"标记/附魔状态/C.Owned 结果都陈旧（背包箭头却更新）。修：这些分支补 RequestRefresh，或 return false 放行。
+[B04] 中｜libs/LibItemInfo.lua:157-162、204｜空槽返回 0,0（被当作"已装备且等级 0"），counts 只统计未知槽 → 平均装等被计入分母，系统性偏低约 ilevel/16（640 装等约 −40），与客户端角色面板口径不一致，显示于 InspectUnitStats.lua:165。修：空槽按未知计数，或用 total/max(已装备件数,1)。
+[B05] 中｜RecommendationGear.lua:241-245 对比 330-333｜面板 star 从未写 currentEnchantText/currentEnchantID（只有侧栏 display 写），"已装备附魔: xxx"与"未附魔"两条分支恒不可达。修：RenderGear 里补 star.currentEnchantID = C.EquippedEnchantID(...)。
+[B06] 中｜InspectUnitGemAndEnchant.lua:67-73｜ReadEnchant 只在"找到附魔"时写缓存，未附魔槽位每次刷新都重建 C_TooltipInfo + SurfaceArgs（重量级）。修：加负缓存（row.enchantLink=link; row.enchantName=false）。
+[B07] 中｜RecommendationPanel.lua:499｜button:SetEnabled(mode ~= self.mode) 把"当前页"Tab 设为禁用→变灰，非当前页反而亮着，无法判断当前是大秘境还是团本。修：当前页用 LockHighlight/字色标注，不用 SetEnabled。
+[B08] 中｜RecommendationPanel.lua:70-72 + RecommendationCompat.lua:13-14｜C.Spec 在战斗中恒返回 nil，而 guard 写成 (InCombatLockdown() or C.Spec("player")==specID)，前者恒真 → 会把数值写进"上次刷新缓存的专精"。修：缓存 R.playerSpecID 用于校验，或战斗中禁止提交。
+[B09] 中｜RecommendationCore.lua:62、RecommendationPanel.lua:473-474｜R.dirty 只写不读，战斗中"延后刷新"实际靠 PLAYER_REGEN_ENABLED 兜底；属隐性定时炸弹。修：删字段，或在 RequestRefresh/REGEN_ENABLED 里真正消费。
+[B10] 低｜RecommendationPanel.lua:93-99 与 :71｜属性分隔符点击缺 InCombatLockdown() 豁免，与旁边输入框行为不一致（能存不能点）。修：两处统一。
+[B11] 低｜RecommendationStats.lua:116 + RecommendationPanel.lua:528｜自定义目标输入 0 时 target=0（Lua 中 0 为真），hasTarget=false → 进度条/游标消失，但文字显示"暴击 0 (+1130)"。修：把 0 当清空，或 target 判断加 >0。
+[B12] 低｜InspectUnitGemAndEnchant.lua:284-287｜gemRequestedItems 只在 unit/装备变化时清空，一次请求失败后该物品宝石永不重试。修：加过期清理（如 60s 后允许重请求）。
+[B13] 低｜InspectUnitGemAndEnchant.lua:276/163/242 + InspectUnit.lua:550-552｜gemBaseWidth 每次从当前（已含宝石增量）宽度取值，叠加 sameView 只增不减 → 从满宝石目标切到空槽目标后侧栏保持最宽、留大片空白。修：gemBaseWidth 只在主函数算完内容宽度时写一次。
+[B14] 低｜libs/LibEvent.lua:16-25、49-66｜移除回调用 funcs[k]=nil 留洞，Dispatch 用 #handlers 可能跳过洞后回调（当前 addon 未用 detach/Once，属库级潜在缺陷）。修：改 table.remove 压缩数组。
+[B15] 低｜libs/LibSchedule.lua:81-95、98-115｜override 覆盖旧任务不调 onRemove；RemoveTask 不清 scheduleMap，下一帧前同 identity 的 AddTask（不带 override）会被静默拒绝。修：补 onRemove 与 map 清理。
+[B16] 低｜libs/LibItemGem.lua:22-29、43-49｜空槽占位来自 pairs(GetItemStats()) 的哈希顺序，与 C_Item.GetItemGem(link,i) 的插槽序号不同源 → 空槽图集/图标顺序可能张冠李戴（纯视觉；已镶宝石的 .socket 错但不参与渲染）。修：以 GetItemGem 序号为准，空槽只用总数推断。
+[B17] 低｜libs/LibItemInfo.lua:94｜HasLocalCached 用 select(10, GetItemInfo(id))（图标 fileID）当"已缓存"探针，无图标物品会被永久判未加载，装等长期显示 ...。修：改判 name 是否非 nil。
+[B18] 低｜ItemLevel.lua:209-215｜早退缓存只比较 link，切换"装等文字随品质/部位文字"设置后，已存在的物品按钮不立即重绘（对比耐久度有 GEAR_DURABILITY_DISPLAY_CHANGED，装等没有）。修：加 ITEMLEVEL_DISPLAY_CHANGED 触发器并在设置回调里 fire。
+[B19] 低｜InspectUnit.lua:577｜UnitGUID(InspectFrame.unit) == data.guid 是全文件唯一未过 Readable 的 GUID 比较，secret 上下文下 == 可能抛错并中断整个 trigger 派发（LibEvent.Dispatch 无 pcall）。修：local guid = Readable(UnitGUID(...)) 后再比较。
+[B20] 低｜RecommendationCore.lua:131｜ADDON_LOADED 分支 arg:match 未判类型，而 C.Safe(nil) 返回 true，nil 时会 attempt to index a nil value（实际 Blizzard 必传字符串，属脆弱写法）。修：加 type(arg) ~= "string" 早退。
+[B21] 低｜Options.lua:278、252｜版本判断用 <=，DB 版本高于当前时完全跳过默认值补齐 → 新增键为 nil，SetChecked(nil) 触发 Usage 报错。修：改 <，并为 SetChecked 加 ~= nil 兜底。
+
+
+==============================================================================
+三、无效与冗余代码（D）
+==============================================================================
+
+[D01] 中｜RecommendationPanel.lua:735-812｜78 行 /ifeuitraits 诊断命令随正式包发布：打印 C_Traits 各 API 类型、扫 systemID 1..200、硬编码中文（唯一绕过本地化的字符串）。修：移到 tools/ 或用 ns.DEBUG 包起来。
+[D02] 中｜Options.lua:47-79 对比 ManagerBridge.lua:75-156｜两套设置 schema 各自维护同一批键（默认值/父子关系/文案/锚点）；GearDurabilityAnchorPoint 有两套 UI（9 点锚点板 vs 下拉框）。新增设置要改 3 处，漏一处就出现两边不一致。修：统一到一套工厂（QFXWidgets）。
+[D03] 中｜locales/*、ManagerBridge.lua:24-27、RecommendationLocale.lua｜三套并行本地化，同一概念两份 key；ruRU 缺键时回落到裸 key 字符串。修：ManagerBridge 改走 ns.L，RecommendationLocale 并入 locales/。
+[D04] 中｜RecommendationCore.lua:76-82 对比 RecommendationUpgrades.lua:64｜两套"物品数据请求去重"缓存：R.itemRequests（无上限、关面板即换新表）与 requestedItems（环形 512），互不知情，同一 itemID 可能被请求两次。修：合并成一个 R:RequestItem。
+[D05] 低｜RecommendationPanel.lua:459-463 与 816-821｜statsFrame 的 OnShow 钩子代码几乎逐字重复两遍。修：抽 WatchStats(stats)。
+[D06] 低｜InspectCore.lua:14-18、InspectUnit.lua:16-19、InspectUnitStats.lua:12-15｜Readable 三份实现；TOC 顺序保证 ns.Readable 必存在，后两处 or function() 回退是不可达死代码。修：直接 local Readable = ns.Readable。
+[D07] 低｜InspectUnit.lua:23-83 + RecommendationCore.lua:6-10｜槽位表 4 份；slots_classic 与 slots_retail 逐行相同，只多 RANGEDSLOT。修：由 slots_retail 派生并共享一份 ns.slots。
+[D08] 低｜InspectCore.lua:27、76、111、127、145｜inspecting 只写不读（写 4 次、读 0 次）。修：删。
+[D09] 低｜InspectCore.lua:110｜data.expired 只写不读（淘汰靠 guidOrder+MAX_GUIDS）。修：删。
+[D10] 低｜ItemLevel.lua:264｜self.isBag 全库无人赋值，条件恒假。修：删条件（或真正标记背包按钮）。
+[D11] 低｜ItemLevel.lua:18｜WEAPON 常量定义后从未使用（ARMOR/MOUNTS/RELICSLOT/ARTIFACT_POWER 都有用）。修：删。
+[D12] 低｜ItemLevel.lua:123、188；InspectUnit.lua:195｜SetItemLevel 的 BagID/SlotID、SetItemLevelString 的 link、GetUnitItemSetSummary 的 unit 形参均未使用。修：删形参与实参。
+[D13] 低｜Options.lua:240-242｜CreateAnchorFrame(v.anchorkey, checkbox) 分支恒 nil（所有选项都走 anchors）。修：删分支。
+[D14] 低｜ItemLevel.lua:553｜ITEMLEVEL_FRAME_SHOWN 里 "EnableItemLevel"..category 只会得到 EnableItemLevel 或 EnableItemLevelAltEquipment；GuildNews 分支不可达（其开关实际在 :394）。修：改成显式两分支并注释说明。
+[D15] 低｜ItemLevel.lua:6-11、139-142、272-275｜神器/圣物遗留：C_ArtifactUI 不在 12.x 生成式 API 中，polyfill 恒 false，两个分支永不成立；命中分支还会 SetItemLevel(self)（无 link）把装等文字清空。修：整套删除。
+[D16] 低｜libs/LibItemInfo.lua:13-16、137-151｜GetItemInfoViaTooltip、GetContainerItemLevel（及其唯一依赖 GetContainerItemLink）全库无调用。修：删或标 @deprecated。
+[D17] 低｜libs/LibEvent.lua:32-34、49-74、90-121、129-135｜removeEventListener/addEventListenerOnce/removeTriggerListener/addTriggerListenerOnce/removeAllTriggers/lib:event 及全部别名，全库无外部调用。修：只保留 attachEvent/attachTrigger/trigger。
+[D18] 低｜libs/LibSchedule.lua:118-133｜AwakeTask 全库无调用（含其 useLike 线性扫描分支）。修：删。
+[D19] 低｜RecommendationPanel.lua:204｜R.ratings 赋值后从未被读（真正的读取在 Refresh 内的局部变量）。修：删该行。
+[D20] 低｜RecommendationLocale.lua:10、29｜L.loading、L.weaponOil 全库无读取（逻辑用的是 itemLoading；weaponOil 是数据键，不是文案键）。修：三份语言表一并删。
+[D21] 低｜RecommendationCore.lua:29-31 + GearData/core.lua:36-38｜expiresAt / L.expired / reason=="combat" 不可达：41 个数据文件 expiresAt 命中 0 次，内置 GetRecommendation 忽略第 3 参数、从不返回 reason。修：要么数据侧实现，要么删分支与文案。
+[D22] 低｜texture/GemBg.blp｜随 2.3.58 发布包发布但全库无引用（GemBg 0 命中）。修：从包内删除。
+[D23] 低｜工作区根 A7BED6F21EE343229D97D169DEAFC4F0.png（275 KB）｜未随包发布，属遗留素材。修：归档或删除。
+[D24] 中｜GearData/（内嵌，发布用）对比 DataAddons/QFXGearData|QFXConsumableData（分包）｜同一数据两套产物在仓库并存；GearData/core.lua:9-46 的 hasSplit 检测+ensure() 覆盖路径只服务分包方案。修：二选一，避免双份维护。
+[D25] 低｜libs/LibItemInfo.lua:108-110｜lib:GetItemInfo 是 GetItemInfoViaAPI 的纯转发，两个等价入口被不同文件混用。修：统一调用名。
+[D26] 低｜InspectUnitStats.lua:168-171｜注释掉的三行法力值计算代码块（有 taint 说明），建议改成一行 NOTE。修：删代码留注释。
+
+
+==============================================================================
+四、待客户端实测（S）
+==============================================================================
+
+[S01] libs/FrameXML 全局：SetItemButtonQuality（ItemLevel.lua:263）、GetInventoryItemDurability（:44）、ToggleFrame（InspectUnitStats.lua:113）、TooltipUtil.SurfaceArgs（GemAndEnchant.lua:53）不在生成式 API 文档内；本机 12.x 插件仍在用前两者。建议 ToggleFrame 改显式 Show/Hide，零成本去风险。
+[S02] RecommendationCompat.lua:5-11：C.Safe 只判 issecretvalue，未用 canaccessvalue 兜底，可能"过度保守"（观察他人时职业图标/属性差值偶发为空，不会出错误数值）。
+[S03] RecommendationCompat.lua:200-270：traitCache 仅靠 TRAIT_CONFIG_UPDATED / PLAYER_TALENT_UPDATE / PLAYER_SPECIALIZATION_CHANGED 失效；若客户端改用其它事件提交符文，面板 √/× 会滞留旧值。
+
+
+==============================================================================
+五、建议修复顺序
+==============================================================================
+
+第一批（低风险快赢，约 30–60 分钟）
+  B02  B01  P03  B03  D01  D22  B21  D19
+
+第二批（缓存层，收益最大，约半天）
+  P01  P02  P06  P10  P04/P05  B06  P14  P15  P08
+
+第三批（结构调整，单独提交）
+  P07/P09（脏区+Layout）  D02（统一设置 schema）  B14（LibEvent 数组压缩）
+  B04（空槽口径）  B16（宝石插槽顺序）——此两条会改变显示数值/顺序，建议单独提交并附截图
+
+验证要点
+  /console scriptErrors 1
+  点选目标、开关观察窗、连续拾取、切换大秘境/团本 Tab 各做一遍
+  /dump select(2, LibItemInfo:GetUnitItemLevel("player")) 与角色面板平均装等比对
+  需要的话可加 /ifeui debug：用 debugprofilestop() 计时 ShowInspectItemListFrame /
+  Refresh / RefreshGems，取改动前后差值
+
+==============================================================================
+（完）
+==============================================================================

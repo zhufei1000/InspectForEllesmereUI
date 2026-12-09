@@ -32,7 +32,7 @@ function methods:SetNormalTexture() self.normal=CreateFrame("Texture") end
 function methods:GetNormalTexture() return self.normal end
 function methods:CreateFontString() return CreateFrame("FontString",nil,self) end
 function methods:CreateTexture() return CreateFrame("Texture",nil,self) end
-for _,method in ipairs({"SetWidth","SetHeight","SetPoint","SetTexture","SetTexCoord","SetFont","SetFontObject",
+for _,method in ipairs({"SetWidth","SetHeight","SetPoint","SetTexture","SetTexCoord","SetFont","SetFontObject","SetAlpha",
     "GetFontObject","SetJustifyH","SetVertexColor","EnableMouse","RegisterEvent","SetScale","SetFrameLevel"}) do
     methods[method]=function() end
 end
@@ -58,15 +58,19 @@ function UnitStat(unit,index) return 0, restricted and secret or index*100 end
 function AbbreviateLargeNumbers(value) assert(not issecretvalue(value));return tostring(value) end
 local link="|Hitem:999:8017:0:0:0|h[Equipment]|h"
 local secretLink,secretStats,secretInfo=false,false,false
-function GetInventoryItemLink() return secretLink and secret or link end
-function GetInventoryItemID() return secretLink and secret or 999 end
+local reads = 0
+local worn = link
+function GetInventoryItemLink(_, slot) if slot == 1 then return secretLink and secret or worn end end
+function GetInventoryItemID(_, slot) if slot == 1 then return secretLink and secret or (worn and 999) end end
 C_Item={GetItemInfo=function()
+    reads = reads + 1
     return secretInfo and secret or "Equipment",link,4,321,80,"Armor","Plate",1,"INVTYPE_HEAD",123
 end, GetItemStats=function()
     if secretStats then return {ITEM_MOD_CRIT_RATING_SHORT=secret} end
     return {ITEM_MOD_CRIT_RATING_SHORT=50}
 end, GetDetailedItemLevelInfo=function() return ready and 321 or nil end,
-    IsEquippableItem=function() return true end}
+    IsEquippableItem=function() return true end,
+    GetItemQualityColor=function() return 0,1,0,"ff00ff00" end}
 C_SpecializationInfo={GetSpecialization=function() return 1 end,
     GetSpecializationInfo=function() return 63,"Fire",nil,123,"DAMAGER",4 end,
     GetInspectSpecialization=function() return targetSpec end}
@@ -81,11 +85,26 @@ info:GetStatsViaAPI(link,stats)
 assert(not next(stats),"restricted item ratings are not accumulated")
 secretStats=false;secretLink=true
 local unknown,level=info:GetUnitItemInfo("target",1)
-assert(unknown==0 and level==0,"restricted inventory links and IDs are not parsed")
+assert(unknown==1 and level==0,"restricted inventory is unknown and cannot be cached as an empty slot")
 secretLink=false;secretInfo=true;ready=true
 local _,_,name=info:GetUnitItemInfo("target",1)
 assert(name==nil,"restricted item names are filtered before returning metadata")
-secretInfo=false;ready=false
+secretInfo = false
+function GetAverageItemLevel() return 650, 612.5 end
+C_PaperDollInfo = {GetInspectItemLevel = function(unit) assert(unit == "target"); return 606 end}
+local before = reads
+local _, equipped = info:GetUnitItemLevel("player")
+local snapshot = {}
+local _, reused = info:GetUnitItemLevel("player", snapshot)
+assert(equipped == 612.5 and reused == equipped and reads == before + 1
+    and snapshot[STAT_CRITICAL_STRIKE].value == 50, "Native equipped average and the readable scan cache agree")
+local _, inspected = info:GetUnitItemLevel("target")
+assert(inspected == 606, "Inspection uses the client's authoritative average when available")
+worn = worn:gsub("8017", "8018")
+info:GetUnitItemLevel("player")
+assert(reads == before + 3, "An item-instance link change invalidates the scan immediately")
+worn = link
+ready = false
 InspectForEllesmereUIDB={EnableItemLevel=true,EnableItemLevelOther=true}
 assert(loadfile("ItemLevel.lua"))()
 local first,second=CreateFrame("Button"),CreateFrame("Button")
@@ -96,6 +115,11 @@ ready=true;clock=1
 for _,frame in ipairs(frames) do if frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame,1) end end
 assert(first.ItemLevelFrame.levelString.text==321 and second.ItemLevelFrame.levelString.text==321,
     "two buttons with the same pending item both receive their item levels")
+InspectForEllesmereUIDB.ShowColoredItemLevelString = true
+LibStub:GetLibrary("LibEvent.7000"):trigger("ITEMLEVEL_DISPLAY_CHANGED")
+assert(first.ItemLevelFrame.levelString.text == "|cff00ff00321|r"
+    and second.ItemLevelFrame.levelString.text == first.ItemLevelFrame.levelString.text,
+    "Changing the item-level color redraws existing buttons")
 local ns={Skin={Font=function() end,Panel=function() end}}
 assert(loadfile("InspectCore.lua"))("InspectForEllesmereUI",ns)
 hooks.NotifyInspect("target")
@@ -104,6 +128,25 @@ LibStub:GetLibrary("LibEvent.7000"):event("INSPECT_READY","test-guid")
 local scheduler=LibStub:GetLibrary("LibSchedule.7000")
 assert(scheduler:SearchTask("ReInspect:test-guid") and scheduler:SearchTask("InspectReady:test-guid"),
     "initial inspect and reinspect tasks coexist for the same unit")
+local removed = 0
+scheduler:AddTask({identity = "replace-test", onRemove = function() removed = removed + 1 end})
+scheduler:AddTask({identity = "replace-test"}, true)
+assert(removed == 1, "Overriding a scheduled task calls its removal hook exactly once")
+scheduler:RemoveTask("replace-test")
+scheduler:AddTask({identity = "replace-test"})
+assert(scheduler:SearchTask("replace-test"), "Removal releases the identity before the next frame")
+
+local listeners = LibStub:GetLibrary("LibEvent.7000")
+local sequence = {}
+listeners:attachTriggerOnce("ONCE_TEST", function()
+    sequence[#sequence + 1] = "once"
+    listeners:trigger("ONCE_TEST")
+end)
+listeners:attachTrigger("ONCE_TEST", function() sequence[#sequence + 1] = "next" end)
+listeners:trigger("ONCE_TEST")
+listeners:attachTrigger("ONCE_TEST", function() sequence[#sequence + 1] = "added" end)
+listeners:trigger("ONCE_TEST")
+assert(table.concat(sequence, ",") == "once,next,next,next,added", "Removing a listener during dispatch leaves the remaining callback order intact")
 local scans={}
 function info:GetUnitItemLevel(unit,values)
     scans[unit]=(scans[unit] or 0)+1
@@ -142,13 +185,31 @@ function GetSpecializationInfoByID() return targetSpec,secret,nil,secret end
 assert(loadfile("InspectUnitSpecialization.lua"))("InspectForEllesmereUI",ns)
 local specializationPanel=CreateFrame("Frame")
 specializationPanel.specicon,specializationPanel.spectext=CreateFrame("Texture"),CreateFrame("FontString")
-hooks.ShowInspectItemListFrame("target",{inspectFrame=specializationPanel})
+specializationPanel.unit = "target"
+local specializationParent = CreateFrame("Frame")
+specializationParent.inspectFrame = specializationPanel
+hooks.ShowInspectItemListFrame("target", specializationParent)
 assert(not specializationPanel.specicon.shown and specializationPanel.spectext.text=="",
     "restricted target specialization text and icon clear safely")
 if locale:sub(1,2)=="zh" then
     C_Item.GetItemStats=function() return nil end
     InspectForEllesmereUIDB.ShowPluginGreenState=true
-    assert(loadfile("PluginGreenState.lua"))()
-    LibStub:GetLibrary("LibEvent.7000"):trigger("INSPECT_ITEMFRAME_UPDATED",{link=link})
+    assert(loadfile("PluginGreenState.lua"))("InspectForEllesmereUI", ns)
+    local row = CreateFrame("Frame")
+    row.link, row.label = link, CreateFrame("Frame")
+    row.prefixWidth = 68
+    for _, key in ipairs({"ITEM_MOD_HASTE_RATING_SHORT", "ITEM_MOD_MASTERY_RATING_SHORT",
+        "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_VERSATILITY"}) do
+        row[key] = CreateFrame("Frame")
+    end
+    LibStub:GetLibrary("LibEvent.7000"):trigger("INSPECT_ITEMFRAME_UPDATED", row)
 end
-print("PASS audit "..locale.."; cross-class stats, cached scan, secret guards, duplicate item buttons and inspect tasks")
+local optionState = {version = 99, ShowGearDurability = false}
+InspectForEllesmereUIDB = optionState
+SlashCmdList = {}
+local beforeOptions = #frames
+assert(loadfile("Options.lua"))("InspectForEllesmereUI", ns)
+listeners:event("VARIABLES_LOADED")
+assert(#frames == beforeOptions + 2 and optionState.version == 99 and optionState.ShowGearDurability == false
+    and optionState.ShowGemAndEnchant == true, "Settings fill missing defaults and defer controls with newer saved variables")
+print("PASS audit "..locale.."; cross-class stats, cached scan, secret guards, duplicate item buttons, inspect tasks and lazy settings")

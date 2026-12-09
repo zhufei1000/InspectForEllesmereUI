@@ -8,16 +8,8 @@ local function slotPartner(slot)
     if slot == 16 then return 17 elseif slot == 17 then return 16 end
 end
 
-local function preferredItem(choices, itemID)
-    if not itemID then return end
-    for rank, entry in ipairs(choices or {}) do
-        if entry.itemID == itemID and (rank == 1 or entry.bis) then return entry end
-    end
-end
-
-local function matchScore(choices, itemID)
-    local entry = preferredItem(choices, itemID)
-    return entry and (entry.bis and 3 or 2) or 0
+local function matchesFirstChoice(choices, itemID)
+    return choices[1] and choices[1].itemID == itemID and 1 or 0
 end
 
 --成对推荐按实际佩戴匹配，一件装备只占一行；相同匹配度保留原顺序。
@@ -29,8 +21,8 @@ local function displayChoices(gearSlots, slot, equipped)
     local otherChoices = partnerData and partnerData.top3
     if type(equipped) == "table" and choices[1] and otherChoices and otherChoices[1] then
         local own, other = equipped[slot], equipped[partner]
-        local direct = matchScore(choices, own) + matchScore(otherChoices, other)
-        local swapped = matchScore(otherChoices, own) + matchScore(choices, other)
+        local direct = matchesFirstChoice(choices, own) + matchesFirstChoice(otherChoices, other)
+        local swapped = matchesFirstChoice(otherChoices, own) + matchesFirstChoice(choices, other)
         if swapped > direct then return otherChoices end
     end
     return choices
@@ -45,31 +37,101 @@ local function equippedAnywhere(equipped, itemID)
     return false
 end
 
-function R:GearRank(slotData, itemID)
-    if not self.C.Number(itemID) then return end
+local maxListedRank = 12
+local unlistedBISRank = maxListedRank + 1
+
+local function localRank(slotData, itemID)
     for rank, entry in ipairs(slotData and slotData.top3 or {}) do
         if entry.itemID == itemID then return rank, entry.bis end
     end
 end
 
-function R:PairRank(gearSlots, slot, itemID)
-    if not self.C.Number(itemID) then return end
-    local rank, bis = self:GearRank(gearSlots and gearSlots[slot], itemID)
-    if not rank then
-        local partner = slotPartner(slot)
-        if partner then rank, bis = self:GearRank(gearSlots and gearSlots[partner], itemID) end
+local function hasStoredBIS(slotData, itemID)
+    return slotData and slotData.bisItems and slotData.bisItems[itemID] == true
+end
+
+local function sharedRankingSlot(slot)
+    if slot == 12 or slot == 14 then return slot - 1 end
+    return slot
+end
+
+local function HasBISBelow(rec, gearSlots, slot, record, firstRanks)
+    if not record then return false end
+    for _, entry in ipairs(record.top3 or {}) do
+        if entry.bis and (rec:UpgradeRank(gearSlots, slot, entry.itemID) or math.huge) > firstRanks then
+            return true
+        end
     end
-    return rank, bis
+    for id, bis in pairs(record.bisItems or {}) do
+        if bis and (rec:UpgradeRank(gearSlots, slot, id) or math.huge) > firstRanks then
+            return true
+        end
+    end
+    return false
+end
+
+local function RankText(rec, gearSlots, slot, itemID, rank, plain)
+    if rank == unlistedBISRank then return rec.L.bis end
+    local first = sharedRankingSlot(slot)
+    local shared = first == 11 or first == 13
+    local firstRanks = shared and 2 or 1
+    if gearSlots and rank <= firstRanks then
+        local primary = gearSlots[first]
+        local partner = shared and first + 1 or slotPartner(slot)
+        local partnerData = partner and gearSlots[partner]
+        local localPosition, bis = localRank(primary, itemID)
+        if partnerData and not localPosition then
+            local _, partnerBIS = localRank(partnerData, itemID)
+            bis = partnerBIS
+        end
+        if bis or hasStoredBIS(primary, itemID) or (shared and hasStoredBIS(partnerData, itemID))
+            or HasBISBelow(rec, gearSlots, first, primary, firstRanks)
+            or (shared and HasBISBelow(rec, gearSlots, first, partnerData, firstRanks)) then
+            return rec.L.bis
+        end
+    end
+    local label = string.format(rec.L.topN, rank)
+    if plain then return label end
+    return (label:gsub("%d+", "|cff00e6e6%0|r", 1))
+end
+
+-- Both rings or both trinkets use the website's shared ranking. Older data
+-- contains only the first three entries and a second-slot recommendation list.
+function R:UpgradeRank(gearSlots, slot, itemID)
+    if not gearSlots or not self.C.Number(itemID) then return end
+    local first = sharedRankingSlot(slot)
+    local partner = (first == 11 or first == 13) and first + 1
+    local firstData = gearSlots[first]
+    local partnerData = partner and gearSlots[partner]
+    local entries = (firstData and firstData.rankedItems) or (partnerData and partnerData.rankedItems)
+    local bis = hasStoredBIS(firstData, itemID) or hasStoredBIS(partnerData, itemID)
+    if entries then
+        for rank, id in ipairs(entries) do
+            if rank > maxListedRank then break end
+            if id == itemID then return rank end
+        end
+    else
+        local rank, firstBIS = localRank(firstData, itemID)
+        local partnerRank, partnerBIS = localRank(partnerData, itemID)
+        if not rank and partnerRank then
+            rank = partnerRank + (firstData and firstData.top3 and #firstData.top3 or 0)
+        end
+        if rank and rank <= 3 then return rank end
+        bis = bis or firstBIS or partnerBIS
+    end
+    if bis then return unlistedBISRank end
 end
 
 function R:GearBadge(gearSlots, slot, link)
     if not self.C.Safe(link) or type(link) ~= "string" then return end
-    local rank, bis = self:PairRank(gearSlots, slot, tonumber(link:match("item:(%d+)")))
-    if rank then return bis and self.L.bis or string.format(self.L.topN, rank), true end
+    local itemID = tonumber(link:match("item:(%d+)"))
+    local rank = self:UpgradeRank(gearSlots, slot, itemID)
+    if rank then return RankText(self, gearSlots, slot, itemID, rank), true end
     local partner = slotPartner(slot)
     for _, s in ipairs({slot, partner}) do
         local slotData = gearSlots and gearSlots[s]
-        if slotData and slotData.top3 and #slotData.top3 > 0 then return self.L.unrankedShort, false end
+        local entries = slotData and (slotData.rankedItems or slotData.top3)
+        if entries and #entries > 0 then return self.L.unrankedShort, false end
     end
 end
 
@@ -91,26 +153,40 @@ local function comboGroup(slot)
     if slot >= 16 then return "weapons" end
 end
 
-function R:GearTooltip(row)
-    GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
-    local top = row.choices and row.choices[1]
-    local link = row.displayLink
+function R:GearTooltip(row, owner)
+    GameTooltip:SetOwner(owner or row, "ANCHOR_CURSOR")
+    local gearSlots = self.data and self.data.gearSlots
+    local ranking = gearSlots and gearSlots[sharedRankingSlot(row.slot)]
+    local choices = ranking and ranking.rankedItems and ranking.top3 or row.choices
+    local top = choices and choices[1]
+    local link = owner and owner.link or row.displayLink
     if not link and top then local _; _, link = self:Item(top.itemID) end
     if link then
         GameTooltip:SetHyperlink(link)
     else
         GameTooltip:AddLine(row.slotName)
     end
+    if owner and owner.link then
+        local rank = self:UpgradeRank(gearSlots, row.slot, row.equippedID)
+        if rank then
+            GameTooltip:AddLine(self.L.equipped .. " · " .. RankText(self, gearSlots, row.slot, row.equippedID, rank), 0.25,1,0.35)
+        end
+    end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(self.L.top3, 1,0.82,0)
-    for i, item in ipairs(row.choices or {}) do
+    for i, item in ipairs(choices or {}) do
+        if i > 3 then break end
         local name = self:ItemLabel(item.itemID)
-        local prefix = item.bis and ("|cff33ff55" .. self.L.bis .. "|r ") or ""
+        local rank = self:UpgradeRank(gearSlots, row.slot, item.itemID) or i
         local equipped = (row.equippedID and item.itemID == row.equippedID)
             or (row.equippedPairID and item.itemID == row.equippedPairID)
         local suffix = equipped and (" · " .. self.L.equipped) or ""
-        GameTooltip:AddLine(string.format("%d. %s%s · %.1f%% · %s%s", i, prefix, name,
-            (item.usage or 0)*100, self:Source(item.itemID, self.data), suffix), 1,1,1, true)
+        local usage = item.usage and string.format("%.1f%%", item.usage * 100) or "—"
+        local rankLabel = RankText(self, gearSlots, row.slot, item.itemID, rank, equipped)
+        local line = string.format("%s. %s · %s · %s%s", rankLabel, name, usage, self:Source(item.itemID, self.data), suffix)
+        local red, blue = 1, 1
+        if equipped then red, blue = 0.25, 0.35 end
+        GameTooltip:AddLine(line, red, 1, blue, true)
     end
     if self.data and self.data.combinations then
         local combinations = self.data.combinations[comboGroup(row.slot)]
@@ -162,8 +238,13 @@ function R:EnchantTooltip(star)
         local status = star.enchantState == "match" and self.L.enchantMatch
             or star.enchantState == "mismatch" and self.L.enchantMismatch or self.L.enchantUnknown
         GameTooltip:AddLine(status, self:EnchantColor(star.enchantState))
-        if star.currentEnchantText then
-            GameTooltip:AddLine(self.L.equipped .. ": " .. star.currentEnchantText, 1,1,1, true)
+        local row = star.equippedRow
+        local currentText = star.currentEnchantText
+        if row and ns.GetInspectEnchantText and self.owner then
+            currentText = ns.GetInspectEnchantText(row, self.owner.unit)
+        end
+        if currentText then
+            GameTooltip:AddLine(self.L.equipped .. ": " .. currentText, 1,1,1, true)
         elseif star.currentEnchantID == 0 then
             GameTooltip:AddLine(self.L.missingEnchant, 1,0.3,0.3)
         end
@@ -183,7 +264,7 @@ function R:EnchantTooltip(star)
 end
 
 --主图标显示推荐物品（未获取时标在主图标上），当前已装备不同则放在副图标。
-function R:RenderGear(row, equipped)
+function R:RenderGear(row, equipped, owned)
     local gearSlots = self.data and self.data.gearSlots
     local slot = row.slot
     local own = equipped
@@ -195,7 +276,6 @@ function R:RenderGear(row, equipped)
     local slotData = gearSlots and gearSlots[slot]
     row.choices = displayChoices(gearSlots, slot, equipped)
     local item = row.choices[1]
-    item = preferredItem(row.choices, own) or item
     row.link = nil
     row.displayLink = nil
     row.extra.link = nil
@@ -203,7 +283,12 @@ function R:RenderGear(row, equipped)
     row.extra:Hide()
     row.star:Hide()
     row.enchant = slotData and slotData.enchant or nil
-    row.enchantState = self:EnchantState(row.enchant, self.C.EquippedEnchantID(row.slot, self.owner and self.owner.slotCache))
+    row.star.currentEnchantID = self.C.EquippedEnchantID(slot, self.owner and self.owner.slotCache)
+    local equippedRow = self.owner and self.owner.slotCache and self.owner.slotCache[slot]
+    row.star.equippedRow = equippedRow and equippedRow.row
+    row.star.currentEnchantText = nil
+    row.enchantState = self:EnchantState(row.enchant, row.star.currentEnchantID)
+    row.star.enchantState = row.enchantState
     row.star.tex:SetVertexColor(self:EnchantColor(row.enchantState))
     local mainID = item and item.itemID or own
     if not mainID then
@@ -217,19 +302,22 @@ function R:RenderGear(row, equipped)
     row.icon:SetTexture(icon or 134400)
     row.icon:SetDesaturated(not icon)
     if item then
-        local owned = equippedAnywhere(equipped, item.itemID) or self.C.Owned(item.itemID)
-        if self.personal and not owned then
+        local itemID = item.itemID
+        if self.personal and owned[itemID] == nil then
+            owned[itemID] = equippedAnywhere(equipped, itemID) or self.C.Owned(itemID)
+        end
+        if self.personal and not owned[itemID] then
             row.state:SetText(self.L.notOwned)
             row.state:SetTextColor(0.55,0.55,0.55)
             row.icon:SetDesaturated(true)
         else
-            row.state:SetText(item.bis and self.L.bis or string.format(self.L.topN, 1))
+            row.state:SetText(RankText(self, gearSlots, slot, item.itemID, self:UpgradeRank(gearSlots, slot, item.itemID) or 1))
             row.state:SetTextColor(0.25,1,0.35)
         end
     else
-        local rank, bis = self:PairRank(gearSlots, slot, own)
+        local rank = self:UpgradeRank(gearSlots, slot, own)
         if rank then
-            row.state:SetText(bis and self.L.bis or string.format(self.L.topN, rank))
+            row.state:SetText(RankText(self, gearSlots, slot, own, rank))
             row.state:SetTextColor(0.25,1,0.35)
         else
             row.state:SetText(self.L.unlisted)
@@ -242,9 +330,9 @@ function R:RenderGear(row, equipped)
         extra.link = extraLink
         extra.icon:SetTexture(extraIcon or 134400)
         extra.icon:SetDesaturated(not extraIcon)
-        local rank, bis = self:PairRank(gearSlots, slot, own)
+        local rank = self:UpgradeRank(gearSlots, slot, own)
         if rank then
-            extra.state:SetText(bis and self.L.bis or string.format(self.L.topN, rank))
+            extra.state:SetText(RankText(self, gearSlots, slot, own, rank))
             extra.state:SetTextColor(0.25,1,0.35)
         else
             extra.state:SetText(self.L.unlisted)

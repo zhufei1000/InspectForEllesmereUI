@@ -5,7 +5,7 @@
 
 local LibEvent = LibStub:GetLibrary("LibEvent.7000")
 
-local GetItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
+local _, ns = ...
 local GetItemStats = C_Item and C_Item.GetItemStats or GetItemStats
 
 local locale = GetLocale():sub(1,2)
@@ -53,58 +53,62 @@ local function IsGreenStateEnabled()
     end
 end
 
-LibEvent:attachTrigger("INSPECT_FRAME_CREATED", function(this, frame, parent)
-    if not IsGreenStateEnabled() then return end
-    local i = 1
-    local itemframe
-    local backdrop = {
-        bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        tile     = true,
-        tileSize = 8,
-        edgeSize = 1,
-        insets   = {left = 1, right = 1, top = 1, bottom = 1}
-    }
-    while(frame["item"..i]) do
-        itemframe = frame["item"..i]
-        itemframe.label:SetBackdrop({})
-        itemframe.label.text:SetText("")
-        itemframe.prefixWidth = 68
-        itemframe.label:SetWidth(itemframe.prefixWidth)
-        local j = 1
-        for k, v in pairs(shown) do
-            itemframe[k] = CreateFrame("Frame", nil, itemframe, BackdropTemplateMixin and "BackdropTemplate" or nil)
-            itemframe[k]:SetSize(16, 14)
-            itemframe[k]:SetPoint("LEFT", (j-1)*17, 0)
-            itemframe[k]:SetBackdrop(backdrop)
-            itemframe[k]:SetBackdropBorderColor(v.r, v.g, v.b, 0.25)
-            itemframe[k]:SetBackdropColor(0, 0, 0, 0.5)
-            itemframe[k].text = itemframe[k]:CreateFontString(nil, "ARTWORK")
-            itemframe[k].text:SetFont(UNIT_NAME_FONT, 12)
-            itemframe[k].text:SetPoint("CENTER")
-            itemframe[k].text:SetText(strsubutf8(_G[k] or k,1,1))
-            itemframe[k].text:SetTextColor(v.r, v.g, v.b)
-            itemframe[k].text:SetShadowOffset(-1, -1)
-            itemframe[k].text:SetShadowColor(0, 0, 0, 0.9)
-            j = j + 1
+local backdrop = {
+    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile = "Interface\\Buttons\\WHITE8X8",
+    tile = true, tileSize = 8, edgeSize = 1,
+    insets = {left = 1, right = 1, top = 1, bottom = 1},
+}
+
+LibEvent:attachTrigger("INSPECT_ITEMFRAME_UPDATED", function(_, row)
+    if not IsGreenStateEnabled() then
+        if row.prefixWidth then
+            row.prefixWidth = nil
+            row.label.text:SetText(row.slotName)
+            row.label:Show()
+            for key in pairs(shown) do row[key]:Hide() end
         end
-        i = i + 1
+        return
+    end
+
+    if not row.prefixWidth then
+        row.prefixWidth = 68
+        row.label.text:SetText("")
+        row.label:Hide()
+        local index = 0
+        for key, color in pairs(shown) do
+            local stat = row[key]
+            if not stat then
+                stat = CreateFrame("Frame", nil, row, "BackdropTemplate")
+                stat:SetSize(16, 14)
+                stat:SetPoint("LEFT", index * 17, 0)
+                stat:SetBackdrop(backdrop)
+                stat:SetBackdropBorderColor(color.r, color.g, color.b, 0.25)
+                stat:SetBackdropColor(0, 0, 0, 0.5)
+                stat.text = stat:CreateFontString(nil, "ARTWORK")
+                stat.text:SetFont(UNIT_NAME_FONT, 12)
+                stat.text:SetPoint("CENTER")
+                stat.text:SetText(strsubutf8(_G[key] or key, 1, 1))
+                stat.text:SetTextColor(color.r, color.g, color.b)
+                stat.text:SetShadowOffset(-1, -1)
+                stat.text:SetShadowColor(0, 0, 0, 0.9)
+                row[key] = stat
+            end
+            stat:Show()
+            index = index + 1
+        end
+    end
+
+    local stats
+    if type(row.link) == "string" then
+        stats = ns.Readable(GetItemStats(row.link))
+        if type(stats) ~= "table" or (issecrettable and issecrettable(stats)) then stats = nil end
+    end
+    for key in pairs(shown) do
+        row[key]:SetAlpha(stats and ns.Readable(stats[key]) and 1 or 0.05)
     end
 end)
 
-LibEvent:attachTrigger("INSPECT_ITEMFRAME_UPDATED", function(this, itemframe)
-    if not IsGreenStateEnabled() then return end
-    for k in pairs(shown) do
-        if (itemframe[k]) then itemframe[k]:SetAlpha(0.05) end
-    end
-    if not (issecretvalue and issecretvalue(itemframe.link)) and type(itemframe.link) == "string" then
-        local stats = GetItemStats(itemframe.link)
-        if issecretvalue and issecretvalue(stats) then return end
-        if issecrettable and issecrettable(stats) then return end
-        for k in pairs(stats or {}) do
-            if (shown[k] and itemframe[k]) then
-                itemframe[k]:SetAlpha(1)
-            end
-        end
-    end
+LibEvent:attachTrigger("INSPECT_GREEN_STATE_CHANGED", function()
+    if ns.Recommendations then ns.Recommendations:RefreshSidebars() end
 end)

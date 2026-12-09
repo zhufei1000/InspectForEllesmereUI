@@ -41,7 +41,7 @@ end
 local function ReadEnchant(row, unit, link)
     local id = tonumber(link:match("item:%d+:(%d+)"))
     if (not id or id == 0) then return end
-    if (row.enchantLink == link and row.enchantName) then return row.enchantName end
+    if (row.enchantLink == link and row.enchantUnit == unit and row.enchantName) then return row.enchantName end
     local text
     if (ns.Skin.IsEnabled() and EllesmereUI and type(EllesmereUI.GetEnchantText) == "function") then
         text = EllesmereUI.GetEnchantText(row.index, unit)
@@ -50,6 +50,8 @@ local function ReadEnchant(row, unit, link)
     local data
     if (not text or text == "") then
         data = C_TooltipInfo and C_TooltipInfo.GetInventoryItem and C_TooltipInfo.GetInventoryItem(unit, row.index)
+        data = ns.Readable(data)
+        if type(data) ~= "table" or (issecrettable and issecrettable(data)) then data = nil end
         if (data and TooltipUtil and TooltipUtil.SurfaceArgs) then TooltipUtil.SurfaceArgs(data) end
         for _, line in ipairs(data and data.lines or {}) do
             local raw = line.leftText
@@ -67,10 +69,16 @@ local function ReadEnchant(row, unit, link)
     if (type(text) == "string" and text ~= "") then
         text = text:gsub("|cn.-:(.-)|r", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
         text = (enchantPattern and text:match(enchantPattern)) or text
-        row.enchantLink, row.enchantName = link, text
+        row.enchantLink, row.enchantUnit, row.enchantName = link, unit, text
         return text
     end
     return L.EnchantedEquipment or "Enchanted", true, data and data.dataInstanceID
+end
+
+function ns.GetInspectEnchantText(row, unit)
+    if not row or InCombatLockdown() then return end
+    local link = ns.Readable(row.link)
+    if type(link) == "string" then return ReadEnchant(row, unit, link) end
 end
 
 local function ShowEnchant(row, anchor, text, link, slotData)
@@ -156,7 +164,17 @@ local function HideIcons(frame)
     end
 end
 
-local function RefreshGems(frame, settled)
+local function RequestGemItem(frame, itemID)
+    if not RequestItem or not itemID then return end
+    local now = GetTime()
+    local expires = frame.gemRequestedItems[itemID]
+    if not expires or expires <= now then
+        frame.gemRequestedItems[itemID] = now + 60
+        RequestItem(itemID)
+    end
+end
+
+local function RefreshGems(frame, settled, readLiveLinks)
     if (InCombatLockdown()) then return false end
     HideIcons(frame)
     if (not InspectForEllesmereUIDB or not InspectForEllesmereUIDB.ShowGemAndEnchant) then return false end
@@ -166,17 +184,17 @@ local function RefreshGems(frame, settled)
     frame.enchantWaitTooltips = {}
     while (frame["item" .. rowIndex]) do
         local row = frame["item" .. rowIndex]
-        --重讀原始裝備連結，讓 /reload 後補齊的寶石資料能進入側欄。
-        local link = GetInventoryItemLink(frame.unit, row.index)
-        if (not (issecretvalue and issecretvalue(link)) and link) then
+        local slot = frame.slotCache[row.index]
+        local link = slot and slot.link
+        --重試和載入事件讀取新連結，避免丟失延遲同步的插槽。
+        if readLiveLinks then link = GetInventoryItemLink(frame.unit, row.index) end
+        link = ns.Readable(link)
+        if type(link) == "string" then
             local equipmentID = ItemID(link)
             if (equipmentID) then frame.gemWaitItems[equipmentID] = true end
             local count, info, _, loading = LibItemGem:GetItemGemInfo(link)
             pending = pending or loading
-            if (loading and RequestItem and equipmentID and not frame.gemRequestedItems[equipmentID]) then
-                frame.gemRequestedItems[equipmentID] = true
-                RequestItem(equipmentID)
-            end
+            if loading then RequestGemItem(frame, equipmentID) end
             local anchor = row.itemString
             for i, gem in ipairs(info) do
                 iconIndex = iconIndex + 1
@@ -186,16 +204,14 @@ local function RefreshGems(frame, settled)
                 icon.texture:SetAtlas(nil)
                 if (data) then
                     local _, _, rarity, _, _, _, _, _, _, art = GetItemInfo(data)
-                    quality = rarity
-                    texture = art or (GetItemIcon and GetItemIcon(data))
+                    quality = ns.Readable(rarity)
+                    art = ns.Readable(art)
+                    texture = art or (GetItemIcon and ns.Readable(GetItemIcon(data)))
                     local gemID = gem.itemID or ItemID(gem.link)
                     if (gemID) then frame.gemWaitItems[gemID] = true end
                     if (not art or not gem.link) then
                         pending = true
-                        if (RequestItem and gemID and not frame.gemRequestedItems[gemID]) then
-                            frame.gemRequestedItems[gemID] = true
-                            RequestItem(gemID)
-                        end
+                        RequestGemItem(frame, gemID)
                     end
                     icon.itemLink = gem.link or (gemID and ("item:" .. gemID))
                     icon.title = gem.name
@@ -208,10 +224,7 @@ local function RefreshGems(frame, settled)
                     icon.texture:SetTexture(nil)
                     icon.texture:SetAtlas(SOCKET_ATLAS[gem.socket] or "socket-prismatic")
                     icon.texture:SetTexCoord(0, 1, 0, 1)
-                    if (RequestItem and equipmentID and not frame.gemRequestedItems[equipmentID]) then
-                        frame.gemRequestedItems[equipmentID] = true
-                        RequestItem(equipmentID)
-                    end
+                    RequestGemItem(frame, equipmentID)
                 end
                 ns.Skin.GemIcon(icon, quality)
                 icon:ClearAllPoints()
@@ -230,10 +243,7 @@ local function RefreshGems(frame, settled)
             if (not (issecretvalue and issecretvalue(tooltipID)) and tooltipID) then
                 frame.enchantWaitTooltips[tooltipID] = true
             end
-            if (enchantLoading and RequestItem and equipmentID and not frame.gemRequestedItems[equipmentID]) then
-                frame.gemRequestedItems[equipmentID] = true
-                RequestItem(equipmentID)
-            end
+            if enchantLoading then RequestGemItem(frame, equipmentID) end
         elseif (row.link and not settled) then
             pending = true
         end
@@ -244,45 +254,46 @@ local function RefreshGems(frame, settled)
 end
 
 local function QueueRefresh(frame)
-    if (not frame:IsShown() or InCombatLockdown()) then return end
+    if (not frame:IsShown() or (frame.IsVisible and not frame:IsVisible()) or InCombatLockdown()) then return end
     local tasks = LibSchedule:SearchTask(frame.gemTaskKey)
     if (tasks and #tasks > 0) then return end
     LibSchedule:AddTask({
-        identity = frame.gemTaskKey, elasped = 0.2, expired = GetTime() + 5,
+        identity = frame.gemTaskKey, elasped = 0.5, expired = GetTime() + 3,
         onExecute = function()
-            if (not frame:IsShown() or InCombatLockdown()) then return true end
+            if (not frame:IsShown() or (frame.IsVisible and not frame:IsVisible()) or InCombatLockdown()) then return true end
             local settled = GetTime() >= frame.gemRetryUntil
-            return not RefreshGems(frame, settled) or settled
+            return not RefreshGems(frame, settled, true) or settled
         end,
         onTimeout = function()
-            if (frame:IsShown() and not InCombatLockdown()) then RefreshGems(frame, true) end
+            if (frame:IsShown() and not InCombatLockdown()) then RefreshGems(frame, true, true) end
         end,
     }, true)
 end
 
 hooksecurefunc("ShowInspectItemListFrame", function(unit, parent)
     local frame = parent.inspectFrame
-    if (not frame) then return end
+    if not frame or not parent:IsShown() or not frame:IsShown() or frame.unit ~= unit
+        or (frame.IsVisible and not frame:IsVisible()) then return end
     if (not panels[frame]) then
         nextPanelID = nextPanelID + 1
         frame.gemTaskKey = "InspectGemAndEnchantPanel" .. nextPanelID
         panels[frame] = true
         frame:HookScript("OnHide", function()
             LibSchedule:RemoveTask(frame.gemTaskKey)
+            frame.gemRetryUntil = nil
             HideIcons(frame)
         end)
     end
     LibSchedule:RemoveTask(frame.gemTaskKey)
-    frame.gemBaseWidth = frame:GetWidth()
-    local changed = frame.gemUnit ~= unit
+    local changed = frame.gemUnit ~= unit or frame.gemGUID ~= frame.guid
     frame.gemEquipment = frame.gemEquipment or {}
     for slot, entry in pairs(frame.slotCache or {}) do
         if frame.gemEquipment[slot] ~= entry.link then changed = true end
         frame.gemEquipment[slot] = entry.link
     end
-    frame.gemUnit = unit
+    frame.gemUnit, frame.gemGUID = unit, frame.guid
     if changed or not frame.gemRetryUntil then
-        frame.gemRetryUntil = GetTime() + 4
+        frame.gemRetryUntil = GetTime() + 2
         frame.gemRequestedItems = {}
     end
     if (RefreshGems(frame, GetTime() >= frame.gemRetryUntil)) then QueueRefresh(frame) end

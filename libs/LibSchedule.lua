@@ -78,37 +78,39 @@ local taskMeta = {__index = metatable} --共享元表，避免每个任务新建
 function lib:AddTask(item, override)
     local identity = item.identity or ""
     local map = frame.scheduleMap
-    if (override or item.override) then
-        local old = map[identity]
-        if (old) then
-            old.stopped = true
-        end
-    elseif (map[identity]) then
-        return self
-    end
+    local old = map[identity]
+    if old and not (override or item.override) then return self end
+    if old == item then return self end
     setmetatable(item, taskMeta)
-    item.onStart(item)
+    item.stopped = nil
     tinsert(frame.schedules, item)
     map[identity] = item
     EnableOnUpdate()
+    if old then
+        old.stopped = true
+        old:onRemove()
+    end
+    if not item.stopped then item:onStart() end
     return self
 end
 
 --刪除Task
 function lib:RemoveTask(identity, useLike)
     local map = frame.scheduleMap
-    if (useLike) then
-        for i, v in ipairs(frame.schedules) do
-            if (string.find(v.identity, identity)) then
-                v.stopped = true
-                v:onRemove()
+    if useLike then
+        local count = #frame.schedules
+        for index = 1, count do
+            local task = frame.schedules[index]
+            if not task.stopped and string.find(task.identity, identity) and map[task.identity] == task then
+                self:RemoveTask(task.identity)
             end
         end
     else
-        local v = map[identity]
-        if (v) then
-            v.stopped = true
-            v:onRemove()
+        local task = map[identity]
+        if task then
+            map[identity] = nil
+            task.stopped = true
+            task:onRemove()
         end
     end
     return self
@@ -121,12 +123,14 @@ function lib:AwakeTask(identity, useLike)
         for i, v in ipairs(frame.schedules) do
             if (string.find(v.identity, identity) and not v.stopped and v.onExecute(v)) then
                 v.stopped = true
+                if map[v.identity] == v then map[v.identity] = nil end
             end
         end
     else
         local v = map[identity]
         if (v and not v.stopped and v.onExecute(v)) then
             v.stopped = true
+            if map[identity] == v then map[identity] = nil end
         end
     end
     return self

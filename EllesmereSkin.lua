@@ -36,11 +36,14 @@ end
 function Skin.GemIcon(button, quality)
     if (not button) then return end
     quality = quality or 0
-    gemIcons[button] = quality
-    local r, g, b = 0.75, 0.75, 0.75
-    if (quality >= 3) then r, g, b = 1, 0.82, 0 end
+    local rare = quality >= 3
     local pp = Skin.S and EllesmereUI and EllesmereUI.PanelPP
-    if (pp and pp.CreateBorder and pp.SetBorderColor) then
+    local useBorder = (pp and pp.CreateBorder and pp.SetBorderColor) and pp or false
+    gemIcons[button] = quality
+    if button.gemBorderRare == rare and button.gemBorderSkin == useBorder then return end
+    local r, g, b = 0.75, 0.75, 0.75
+    if rare then r, g, b = 1, 0.82, 0 end
+    if useBorder then
         button:SetBackdrop(nil)
         button.texture:ClearAllPoints()
         button.texture:SetAllPoints(button)
@@ -56,6 +59,7 @@ function Skin.GemIcon(button, quality)
         button:SetBackdropBorderColor(r, g, b, 1)
     end
     button.texture:SetAlpha(1)
+    button.gemBorderRare, button.gemBorderSkin = rare, useBorder
 end
 
 --主題是否已生效（EUI 未安裝或未啟用時為 false）
@@ -64,10 +68,10 @@ function Skin.IsEnabled()
 end
 
 --側欄自身縮放使用世界 UI 的像素單位，不套用 EUI 選項面板的縮放。
-function Skin.Pixel(value, frame, rounding)
+function Skin.Pixel(value, frame, rounding, scale)
     local pp = Skin.S and EllesmereUI and EllesmereUI.PP
     if (pp and pp.SnapForES and frame and frame.GetEffectiveScale) then
-        local scale = frame:GetEffectiveScale()
+        scale = scale or frame:GetEffectiveScale()
         if (rounding and pp.perfect and scale > 0) then
             local pixel = pp.perfect / scale
             local round = rounding == "ceil" and math.ceil or math.floor

@@ -40,7 +40,10 @@ local manager = {OpenAddonSettings = function(name, key)
     return true
 end}
 QFXAddonManagerAPI = manager
-SlashCmdList = {InspectForEllesmereUI = function() nativeCalls = nativeCalls + 1 end}
+local slashArgument
+SlashCmdList = {InspectForEllesmereUI = function(msg)
+    if msg and msg ~= "" then slashArgument = msg else nativeCalls = nativeCalls + 1 end
+end}
 local ns = {SettingsFrame = panel}
 assert(loadfile(root .. "ManagerBridge.lua"))("InspectForEllesmereUI", ns)
 
@@ -71,6 +74,8 @@ assert(#calls == 0 and panel:IsVisible(), "Legacy native settings category must 
 InterfaceOptionsFrame:Hide()
 SlashCmdList.InspectForEllesmereUI("")
 assert(#calls == 1 and nativeCalls == 0, "Manual slash entry must route without a native settings window")
+SlashCmdList.InspectForEllesmereUI("threshold 5")
+assert(#calls == 1 and slashArgument == "threshold 5", "Slash arguments reach the addon while the manager is installed")
 assert(ns.TryOpenManager("gear") and calls[2].key == "gear", "Public settings tab request must be preserved")
 assert(ns.OpenNativeSettings() and nativeCalls == 1 and #calls == 2,
     "Manager launcher must open native settings directly without routing back into the manager")

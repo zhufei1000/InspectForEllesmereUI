@@ -1,12 +1,16 @@
 -- Regression coverage for item prefixes, socket hydration and pooled gem frames.
 local locale, useSkin = ...
 local greenState = TEST_GREEN_STATE and locale:sub(1,2) == "zh"
-local ns = {}
+local ns = {Readable = function(value)
+    if issecretvalue and issecretvalue(value) then return nil end
+    return value
+end}
 local clock, combat, created = 0, false, 0
 function GetLocale() return locale end
 function GetTime() return clock end
 function time() return 100 end
 function InCombatLockdown() return combat end
+function UnitGUID(unit) return unit end
 function issecretvalue() return false end
 strmatch = string.match
 strlen, strsub = string.len, string.sub
@@ -217,13 +221,13 @@ assert(panel.item1.link==inventory.player[1],"Inventory instance link must survi
 assert(panel.item1.itemString.text:find("|cffffd200[Hero 6/6]|r",1,true),"Ordinary upgrade tracks stay gold")
 assert(panel.item2.itemString.text:find((ns.L and ns.L.NoUpgradeTrack) or "No upgrade track",1,true))
 assert(panel.item15.itemString.text:find((ns.L and ns.L.CraftedEquipment) or "Crafted",1,true))
-local stickyWidth = panel:GetWidth()
+local stickyWidth = panel.gemBaseWidth
 local savedInventory = inventory.player
 local savedRequested = {}
 for k, v in pairs(requested) do savedRequested[k] = v end
 inventory.player = {}
 panel = ShowInspectItemListFrame("player",parent,321,321)
-assert(panel:GetWidth()==stickyWidth,"Same-target rebuilds keep panel width (no auto-narrowing)")
+assert(panel:GetWidth()==stickyWidth,"A same-target rebuild retains the content width and releases the old socket width")
 inventory.player = savedInventory
 panel = ShowInspectItemListFrame("player",parent,321,321)
 for k in pairs(requested) do requested[k] = nil end
@@ -282,7 +286,7 @@ assert(-compact.item1.point[5]+16*compact.item1:GetHeight()<=compact:GetHeight()
 compact:Hide()
 loaded[201],loaded[202]=true,true
 event:event("GET_ITEM_INFO_RECEIVED",201,true)
-tick(0.25)
+tick(0.5)
 assert(panel.xicon1.itemLink==itemLink(201),"Hydration updates gem tooltip")
 inventory.player[2]=itemLink(105,"204:0:0:0")
 panel=ShowInspectItemListFrame("player",parent,321,321)
@@ -305,7 +309,7 @@ assert(HasTask(panel.gemTaskKey),"New task starts even while removed task is pen
 assert(panel.xicon1.texture.art==1204 and not panel.xicon2:IsShown(),"Replacing gear clears extra old gems")
 inventory.player[1]=itemLink(104)
 event:event("UNIT_INVENTORY_CHANGED","player")
-tick(0.25)
+tick(0.5)
 assert(not panel.xicon1:IsShown(),"No gems remain after changing to unsocketed gear")
 loaded[203]=true
 event:event("ITEM_DATA_LOAD_RESULT",203,true)
@@ -367,7 +371,7 @@ assert(enchantPanel.enchantState=="unknown" and enchantPanel.tex.vertexColor[2]=
 assert(panel.enchantWaitTooltips[7001] and HasTask(panel.gemTaskKey))
 enchantNames[9001]="Radiant Power |A:Professions-ChatIcon-Quality-Tier2:14:14|a"
 event:event("TOOLTIP_DATA_UPDATE",7001)
-tick(0.25)
+tick(0.5)
 assert(enchantPanel.currentEnchantText==enchantNames[9001],"Tooltip hydration resolves localized enchant name and preserves quality atlas")
 assert(enchantPanel.itemLink==inventory.player[16],"Enchant hover uses the equipped instance link")
 assert(panel:GetWidth()>=panel.item15.width+enchantPanel:GetWidth()+4+36,"Reserve enchant width")
@@ -396,15 +400,27 @@ assert(created==enchantFrames and enchantPanel:IsShown(),"Enchant labels are poo
 local function dataset(slots)
     return {sampleCount=100,statRanges={},gearSlots=slots}
 end
-local playerData=dataset({[1]={top3={{itemID=104,bis=true}}},[2]={top3={{itemID=106}}},
-    [16]={top3={{itemID=999},{itemID=102}},enchant={itemID=300,enchantID=9001},enchantList={{itemID=300,name="Recommended",usage=1}}}})
+local playerData=dataset({[1]={top3={{itemID=999}},bisItems={[104]=true}},[2]={top3={{itemID=106}}},
+    [16]={top3={{itemID=999},{itemID=901},{itemID=902}},
+        rankedItems={999,901,902,903,904,905,906,907,908,909,910,102},
+        enchant={itemID=300,enchantID=9001},enchantList={{itemID=300,name="Recommended",usage=1}}}})
 local targetData=dataset({[1]={top3={{itemID=103}},enchant={itemID=301,enchantID=7777}}})
 local raidData=dataset({[16]={top3={{itemID=102,bis=true}},enchant={itemID=302,enchantID=9002}}})
 QFXGearData={schemaVersion=1,GetRecommendation=function(_,spec,mode) return spec==72 and targetData or mode=="raid" and raidData or playerData end}
 recommendations.frames[panel]=true
 recommendations.frames[other]=true
+if locale:sub(1, 2) == "zh" then
+    local prefixKey = "ITEM_MOD_HASTE_RATING_SHORT"
+    InspectForEllesmereUIDB.ShowPluginGreenState = not greenState
+    event:trigger("INSPECT_GREEN_STATE_CHANGED")
+    assert(panel.item1.label:IsShown() == not not greenState, "Switching the setting repaints the existing label")
+    assert(panel.item1[prefixKey]:IsShown() ~= not not greenState, "Switching the setting repaints the existing prefixes")
+    InspectForEllesmereUIDB.ShowPluginGreenState = greenState
+    event:trigger("INSPECT_GREEN_STATE_CHANGED")
+    assert(panel.item1.label:IsShown() ~= not not greenState, "Restoring the setting restores the selected label mode")
+end
 ShowInspectItemListFrame("player",parent,321,321)
-assert(panel.item1.badgeString.text=="[BIS]" and panel.item2.badgeString.text=="[TOP1]" and panel.item15.badgeString.text=="[TOP2]","Sidebar BIS and Top ranks are independent of the upgrade-prefix preference")
+assert(panel.item1.badgeString.text=="[BIS]" and panel.item2.badgeString.text=="[TOP|cff00e6e61|r]" and panel.item15.badgeString.text=="[TOP|cff00e6e612|r]","Sidebar displays two-digit ranks independently of the upgrade-prefix preference")
 for i=1,16 do
     local row=panel["item"..i]
     assert(row.badgeString.point[4]==panel.item1.badgeString.point[4] and row.badgeString:GetWidth()==panel.item1.badgeString:GetWidth(),"Recommendation badges share a measured column")
@@ -421,7 +437,7 @@ enchantPanel.scripts.OnEnter(enchantPanel)
 assert(GameTooltip.lines[1]==recommendations.L.enchant and GameTooltip.lines[3]==recommendations.L.missingEnchant,"Star tooltip explains a missing enchant")
 other=ShowInspectItemListFrame("target",otherParent,321,321)
 recommendations.data=playerData
-assert(other.item1.badgeString.text=="[TOP1]" and other.item1.enchantFrame.enchant.enchantID==7777,"Inspected unit uses its own specialization, independent of the recommendation owner")
+assert(other.item1.badgeString.text=="[TOP|cff00e6e61|r]" and other.item1.enchantFrame.enchant.enchantID==7777,"Inspected unit uses its own specialization, independent of the recommendation owner")
 inventory.player[16]=itemLink(102):gsub("item:102:0:","item:102:9002:")
 recommendations.mode="raid"
 recommendations:RefreshSidebars()

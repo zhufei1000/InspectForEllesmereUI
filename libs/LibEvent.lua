@@ -12,16 +12,28 @@ lib.events, lib.triggers = {}, {}
 
 local frame = CreateFrame("Frame", nil, UIParent)
 
---回調可能在執行中自刪（Once），先固化數量再按序執行，避免漏回調
 local function Dispatch(handlers, ...)
-    if (not handlers) then return end
-    local count = #handlers
-    for i = 1, count do
-        local handler = handlers[i]
-        if (handler) then
-            handler(handler, ...)
+    if not handlers then return end
+    for index = 1, #handlers do
+        local handler = handlers[index].callback
+        if handler then handler(handler, ...) end
+    end
+end
+
+-- Dispatch keeps its original array. Mark removed entries so an active dispatch
+-- skips them, and replace the array so later dispatches have no holes.
+local function Remove(listeners, event, callback)
+    local handlers = listeners[event]
+    if not handlers then return end
+    local remaining = {}
+    for _, handler in ipairs(handlers) do
+        if handler.callback == callback then
+            handler.callback = nil
+        else
+            remaining[#remaining + 1] = handler
         end
     end
+    listeners[event] = remaining
 end
 
 frame:SetScript("OnEvent", function(self, event, ...)
@@ -40,27 +52,17 @@ function lib:addEventListener(event, func)
             self.events[e] = {}
             frame:RegisterEvent(e)
         end
-        table.insert(self.events[e], func)
+        table.insert(self.events[e], {callback = func})
     end
     return self
 end
 
 --刪除bliz事件回調
 function lib:removeEventListener(event, func)
-    if (type(event) == "function") then
-        for _, funcs in pairs(self.events) do
-            for k, v in pairs(funcs) do
-                if (v == event) then
-                    funcs[k] = nil
-                end
-            end
-        end
-    elseif (self.events[event]) then
-        for k, v in pairs(self.events[event]) do
-            if (v == func) then
-                self.events[event][k] = nil
-            end
-        end
+    if type(event) == "function" then
+        for name in pairs(self.events) do Remove(self.events, name, event) end
+    else
+        Remove(self.events, event, func)
     end
     return self
 end
@@ -68,8 +70,8 @@ end
 --一次性bliz事件回調
 function lib:addEventListenerOnce(event, func)
     return self:addEventListener(event, function(this, ...)
+        lib:removeEventListener(this)
         func(this, ...)
-        lib:removeEventListener(event, this)
     end)
 end
 
@@ -81,33 +83,24 @@ function lib:addTriggerListener(event, func)
         if (not self.triggers[e]) then
             self.triggers[e] = {}
         end
-        table.insert(self.triggers[e], func)
+        table.insert(self.triggers[e], {callback = func})
     end
     return self
 end
 
 --刪除事件回調
 function lib:removeTriggerListener(event, func)
-    if (type(event) == "function") then
-        for _, funcs in pairs(self.triggers) do
-            for k, v in pairs(funcs) do
-                if (v == event) then
-                    funcs[k] = nil
-                end
-            end
-        end
-    elseif (self.triggers[event]) then
-        for k, v in pairs(self.triggers[event]) do
-            if (v == func) then
-                self.triggers[event][k] = nil
-            end
-        end
+    if type(event) == "function" then
+        for name in pairs(self.triggers) do Remove(self.triggers, name, event) end
+    else
+        Remove(self.triggers, event, func)
     end
     return self
 end
 
 --刪除事件回調
 function lib:removeAllTriggers(event)
+    for _, handler in ipairs(self.triggers[event] or {}) do handler.callback = nil end
     self.triggers[event] = nil
     return self
 end
@@ -115,8 +108,8 @@ end
 --一次性觸發事件
 function lib:addTriggerListenerOnce(event, func)
     return self:addTriggerListener(event, function(this, ...)
+        lib:removeTriggerListener(this)
         func(this, ...)
-        lib:removeTriggerListener(event, this)
     end)
 end
 

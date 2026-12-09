@@ -15,7 +15,6 @@ local LibSchedule = LibStub:GetLibrary("LibSchedule.7000")
 local LibItemInfo = LibStub:GetLibrary("LibItemInfo.7000")
 
 local ARMOR = ARMOR or "Armor"
-local WEAPON = WEAPON or "Weapon"
 local MOUNTS = MOUNTS or "Mount"
 local RELICSLOT = RELICSLOT or "Relic"
 local ARTIFACT_POWER = ARTIFACT_POWER or "Artifact"
@@ -74,8 +73,11 @@ local function SafeIsEquippableItem(link)
 end
 
 
---框架 #category AltEquipment|GuildNews|Others
+-- AltEquipment has its own switch. Guild News checks its switch in its hook.
+local itemLevelButtons = setmetatable({}, {__mode = "k"})
+
 local function GetItemLevelFrame(self, category)
+    itemLevelButtons[self] = true
     if (not self.ItemLevelFrame) then
         local fontAdjust = GetLocale():sub(1,2) == "zh" and 0 or -3
         local anchor = self.IconBorder or self
@@ -120,7 +122,7 @@ local function GetItemLevelFrame(self, category)
 end
 
 --設置裝等文字
-local function SetItemLevelString(self, text, quality, link)
+local function SetItemLevelString(self, text, quality)
     if (quality and InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowColoredItemLevelString) then
         local r, g, b, hex = GetItemQualityColorAPI(quality)
         text = format("|c%s%s|r", hex, text)
@@ -185,7 +187,7 @@ local function SetItemLevelScheduled(button, ItemLevelFrame, link)
 end
 
 --設置物品等級
-local function SetItemLevel(self, link, category, BagID, SlotID)
+local function SetItemLevel(self, link, category)
     if (not self) then return end
     if issecretvalue and issecretvalue(link) then link = nil end
     if (tonumber(link)) then
@@ -208,7 +210,7 @@ local function SetItemLevel(self, link, category, BagID, SlotID)
     end
     if (self.OrigItemLink == link) then
         if (self.ItemLevelFrame) then
-            SetItemLevelString(self.ItemLevelFrame.levelString, self.OrigItemLevel, self.OrigItemQuality, link)
+            SetItemLevelString(self.ItemLevelFrame.levelString, self.OrigItemLevel, self.OrigItemQuality)
             SetItemSlotString(self.ItemLevelFrame.slotString, self.OrigItemClass, self.OrigItemEquipSlot, self.OrigItemLink)
         end
         return
@@ -246,7 +248,7 @@ local function SetItemLevel(self, link, category, BagID, SlotID)
         else
             self.PendingItemLevelLink = nil
             if (tonumber(level) == 0) then level = "" end
-            SetItemLevelString(frame.levelString, level, quality, link)
+            SetItemLevelString(frame.levelString, level, quality)
             SetItemSlotString(frame.slotString, class, equipSlot, link)
         end
     else
@@ -376,7 +378,7 @@ if (EquipmentFlyout_DisplayButton) then
             SetItemLevel(button, nil, "AltEquipment")
         elseif (bags) then
             local link = GetContainerItemLink(bag, slot)
-            SetItemLevel(button, link, "AltEquipment", bag, slot)
+            SetItemLevel(button, link, "AltEquipment")
         else
             local link = GetInventoryItemLink("player", slot)
             SetItemLevel(button, link, "AltEquipment")
@@ -548,10 +550,24 @@ end)
 --   ItemLevel   --
 -------------------
 
+local displayDirty
+local function RefreshItemLevelDisplay()
+    if InCombatLockdown() then displayDirty = true; return end
+    displayDirty = nil
+    for button in pairs(itemLevelButtons) do
+        if button.OrigItemLink and not button.PendingItemLevelLink and not (button.IsForbidden and button:IsForbidden()) then
+            SetItemLevel(button, button.OrigItemLink)
+        end
+    end
+end
+LibEvent:attachTrigger("ITEMLEVEL_DISPLAY_CHANGED", RefreshItemLevelDisplay)
+LibEvent:attachEvent("PLAYER_REGEN_ENABLED", function()
+    if displayDirty then RefreshItemLevelDisplay() end
+end)
+
 -- 位置設置
 LibEvent:attachTrigger("ITEMLEVEL_FRAME_SHOWN", function(self, frame, parent, category)
-    if (InspectForEllesmereUIDB and not InspectForEllesmereUIDB["EnableItemLevel"..category]) then
-        return frame:Hide()
-    end
+    local key = category == "AltEquipment" and "EnableItemLevelAltEquipment" or "EnableItemLevel"
+    if InspectForEllesmereUIDB and not InspectForEllesmereUIDB[key] then frame:Hide() end
 end)
 

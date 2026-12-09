@@ -19,6 +19,21 @@ function methods:SetText(t) assert(t~=nil);self.text=t end
 function methods:GetText() return self.text end
 function methods:SetTexture(t) self.texture=t end
 function methods:SetTextColor(...) self.color={...} end
+function methods:SetColorTexture(...) self.color={...} end
+function methods:SetPoint(...) self.anchor={...} end
+function methods:SetShown(shown) if shown then self:Show() else self:Hide() end end
+function methods:SetMaxLetters(n) self.maxLetters=n end
+function methods:SetCursorPosition(n) self.cursorPosition=n end
+function methods:HasFocus() return self.focused end
+function methods:SetFocus()
+    self.focused=true
+    self.scripts.OnEditFocusGained(self)
+end
+function methods:ClearFocus()
+    if not self.focused then return end
+    self.focused=false
+    self.scripts.OnEditFocusLost(self)
+end
 function methods:SetScript(key,fn) self.scripts[key]=fn end
 function methods:HookScript(key,fn)
     local old=self.scripts[key]
@@ -31,7 +46,7 @@ function methods:Hide() local was=self.shown;self.shown=false;if was and self.sc
 function methods:IsForbidden() return false end
 function methods:CreateFontString() return setmetatable({scripts={},events={},shown=true},{__index=methods}) end
 function methods:CreateTexture() return self:CreateFontString() end
-for _,key in ipairs({"SetPoint","ClearAllPoints","SetScale","SetTexCoord","SetClampedToScreen","SetFrameStrata","SetBackdrop","SetBackdropColor","SetBackdropBorderColor","SetJustifyH","SetJustifyV","SetEnabled","EnableMouseWheel","EnableMouse","SetNormalTexture","SetHighlightTexture","SetDesaturated","SetAllPoints","SetColorTexture","SetVertexColor","SetDrawLayer","SetShadowOffset","SetAtlas"}) do methods[key]=function() end end
+for _,key in ipairs({"SetFontObject","SetAutoFocus","SetNumeric","SetTextInsets","HighlightText","ClearAllPoints","SetScale","SetTexCoord","SetClampedToScreen","SetFrameStrata","SetBackdrop","SetBackdropColor","SetBackdropBorderColor","SetJustifyH","SetJustifyV","SetEnabled","LockHighlight","UnlockHighlight","EnableMouseWheel","EnableMouse","SetNormalTexture","SetHighlightTexture","SetDesaturated","SetAllPoints","SetVertexColor","SetDrawLayer","SetShadowOffset","SetAtlas"}) do methods[key]=function() end end
 function CreateFrame(kind,name,parent,template)
     created=created+1
     local f=setmetatable({parent=parent,scripts={},events={},shown=true},{__index=methods})
@@ -90,6 +105,9 @@ if skin then EllesmereUI={RegisterSkin=function(_,fn) fn({Shell=function() end,I
 assert(loadfile("EllesmereSkin.lua"))("InspectForEllesmereUI",ns)
 for _,file in ipairs({"Locale","Compat","Core","Stats","Sources","Gear","Consumables","Panel"}) do assert(loadfile("Recommendation"..file..".lua"))("InspectForEllesmereUI",ns) end
 local R=ns.Recommendations
+local function topLabel(rank)
+    return ("TOP|cff00e6e6%d|r"):format(rank)
+end
 assert(R.C.Number(secret)==nil)
 local originalInventoryLink=GetInventoryItemLink
 GetInventoryItemLink=function() return link end
@@ -153,7 +171,7 @@ local row2
 for _,r in ipairs(R.panel.gear) do if r.slot==2 then row2=r end end
 --主图标显示推荐，当前已装备不同则放在副图标并按自己的名次标注。
 assert(row2 and row2.state:GetText()==R.L.bis,"recommendation owns the main slot")
-assert(row2.extra:IsShown() and row2.extra.state:GetText()==string.format(R.L.topN,2),
+assert(row2.extra:IsShown() and row2.extra.state:GetText()==topLabel(2),
     "equipped item shows in the extra slot with its rank")
 assert(row2.enchantState=="mismatch")
 --成对槽位：推荐的戒指/饰品戴在另一格也算已装备（交换佩戴两行都应达标）。
@@ -168,12 +186,16 @@ for _,r in ipairs(R.panel.gear) do
     if r.slot==11 then row11=r elseif r.slot==12 then row12=r end
 end
 assert(row11 and row12,"ring rows exist")
-assert(row11.state:GetText()==string.format(R.L.topN,1) and row12.state:GetText()==R.L.bis,
+assert(row11.state:GetText()==topLabel(3) and row12.state:GetText()==R.L.bis,
     "swapped rings count as equipped on both rows")
 assert(not row11.extra:IsShown() and not row12.extra:IsShown(),
     "swapped optimal rings do not repeat the equipped items in extra slots")
 assert(row11.choices==data.gearSlots[12].top3 and row12.choices==data.gearSlots[11].top3,
     "swapped recommendations keep the matching tooltip choices")
+GameTooltip.lines={}
+R:GearTooltip({slot=11,choices={{itemID=200},{itemID=201}},equippedID=201,equippedPairID=200})
+assert(GameTooltip.lines[3][2]==0.25 and GameTooltip.lines[4][2]==0.25,
+    "both worn rings are highlighted even when their positions are swapped")
 --戒指、饰品、主副手均按两格整体匹配；已达标的一格不遮掉另一格仍需替换的装备。
 local originalItem=R.Item
 function R:Item(id) return "Item "..id,ringLink(id),id end
@@ -195,7 +217,8 @@ for _,pair in ipairs({{11,12},{13,14},{16,17}}) do
         R:Refresh()
         assert(firstRow.link==owner.slotCache[first].link and secondRow.link==owner.slotCache[second].link,
             "paired main icons follow the equipped order")
-        assert(firstRow.state:GetText()==R.L.bis and secondRow.state:GetText()==R.L.bis)
+        assert(firstRow.state:GetText()==R.L.bis and secondRow.state:GetText()==R.L.bis,
+            "both flagged leading items display BIS even when worn in reverse order")
         assert(not firstRow.extra:IsShown() and not secondRow.extra:IsShown(),
             "both optimal items hide their extra slots in either order")
         tooltipLink=nil;R:GearTooltip(firstRow)
@@ -218,15 +241,18 @@ for _,pair in ipairs({{11,12},{13,14},{16,17}}) do
     R:Refresh()
     assert(firstRow.link==ringLink(b) and not firstRow.extra:IsShown(),
         "an empty partner slot has no phantom equipped item")
-    --BIS 可以位于使用率榜的第二/三名，不应再推荐替换成非 BIS 的 TOP1。
+    --BIS 保留实际名次，主推荐继续使用榜单顺序。
     firstData.top3={{itemID=a+100,usage=.9},{itemID=a,usage=.8,bis=true}}
     owner.slotCache[first]={link=ringLink(a)}
     owner.slotCache[second]={link=ringLink(b)}
     R:Refresh()
-    assert(firstRow.link==ringLink(a) and firstRow.state:GetText()==R.L.bis and not firstRow.extra:IsShown(),
-        "an equipped BIS below Top1 is already optimal")
+    local secondLabel=first==16 and topLabel(2) or R.L.bis
+    assert(firstRow.link==ringLink(a+100) and firstRow.state:GetText()==R.L.bis
+        and firstRow.extra.link==ringLink(a) and firstRow.extra.state:GetText()==secondLabel,
+        "an equipped BIS stays below the leading recommendation with the appropriate label")
     --两格都推荐同一件时，一件已装备物品不能同时隐藏另一格的对照。
     secondData.top3=firstData.top3
+    owner.slotCache[first]={link=ringLink(a+100)}
     owner.slotCache[second]={link=ringLink(999)}
     R:Refresh()
     assert(not firstRow.extra:IsShown() and secondRow.extra:IsShown(),
@@ -274,7 +300,8 @@ assert(row14.extra:IsShown() and row14.extra.state:GetText()==R.L.unlisted,
     "the actually worn item stays in the extra slot")
 --推荐物品既不在身上也不在背包时，未获取标在主图标（推荐），装备放在副图标。
 local originalCount=C_Item.GetItemCount
-C_Item.GetItemCount=function(id) return id==204 and 0 or 1 end
+local ownsChest = false
+C_Item.GetItemCount=function(id) return id==204 and not ownsChest and 0 or 1 end
 data.gearSlots[5]={top3={{itemID=204,usage=.8,bis=true}}}
 owner.slotCache[5]={link=ringLink(205)}
 R:Refresh()
@@ -283,6 +310,20 @@ for _,r in ipairs(R.panel.gear) do if r.slot==5 then row5=r end end
 assert(row5 and row5.state:GetText()==R.L.notOwned,"not-owned recommendation marks the main slot")
 assert(row5.extra:IsShown() and row5.extra.state:GetText()==R.L.unlisted,
     "the equipped item stays in the extra slot")
+ownsChest = true
+local bagEvents
+for _, frame in ipairs(frames) do if frame.events.BAG_UPDATE_DELAYED then bagEvents = frame end end
+local fullRefreshes = 0
+local getData = R.GetData
+R.GetData = function(self, ...)
+    fullRefreshes = fullRefreshes + 1
+    return getData(self, ...)
+end
+bagEvents.scripts.OnEvent(bagEvents, "BAG_UPDATE_DELAYED")
+tick()
+assert(row5.state:GetText() ~= R.L.notOwned and fullRefreshes == 0,
+    "Picking up the item updates ownership without rebuilding the rest of the open panel")
+R.GetData = getData
 C_Item.GetItemCount=originalCount
 owner.slotCache[5]=nil
 local savedLegData,savedLegItem=data.gearSlots[7],owner.slotCache[7]
@@ -291,8 +332,31 @@ owner.slotCache[7]={link=ringLink(302)}
 R:Refresh()
 local legRow
 for _,row in ipairs(R.panel.gear) do if row.slot==7 then legRow=row end end
-assert(legRow.state:GetText()==R.L.bis and not legRow.extra:IsShown(),
-    "a single-slot BIS at rank 2 is not replaced by non-BIS Top1")
+assert(legRow.state:GetText()==R.L.bis and legRow.extra:IsShown()
+    and legRow.extra.state:GetText()==topLabel(2),
+    "BIS keeps its place without replacing the TOP1 recommendation")
+GameTooltip.lines={}
+legRow.scripts.OnEnter(legRow)
+local unwornLine,wornLine=GameTooltip.lines[3],GameTooltip.lines[4]
+assert(unwornLine[2]==1 and unwornLine[3]==1 and unwornLine[4]==1,
+    "the unworn recommendation keeps its standard tooltip color")
+assert(wornLine[1]:sub(1,6)=="TOP2. " and wornLine[1]:find(R.L.equipped,1,true)
+    and wornLine[2]==0.25 and wornLine[3]==1 and wornLine[4]==0.35,
+    "the worn recommendation uses green across the whole line, including its rank")
+local ranks={301,302,303,304,305,306,307,308,309,310,311,312}
+data.gearSlots[7]={top3={{itemID=301},{itemID=302},{itemID=303}},rankedItems=ranks,bisItems={[309]=true}}
+owner.slotCache[7]={link=ringLink(309)}
+R:Refresh()
+assert(legRow.extra:IsShown() and legRow.extra.state:GetText()==topLabel(9),
+    "the worn item displays TOP9, even when flagged BIS")
+GameTooltip.lines={}
+legRow.extra.scripts.OnEnter(legRow.extra)
+assert(GameTooltip.lines[1][1]==R.L.equipped.." · "..topLabel(9), "hover retains the equipped item rank")
+assert(GameTooltip.lines[4][1]:sub(1,#R.L.bis+2)==R.L.bis..". ", "hover labels TOP1 BIS")
+for i=2,3 do
+    assert(GameTooltip.lines[i+3][1]:sub(1,#topLabel(i)+2)==topLabel(i)..". ", "hover keeps the next two ranks in order")
+end
+assert(#GameTooltip.lines==6, "hover only includes three recommended items")
 data.gearSlots[7],owner.slotCache[7]=savedLegData,savedLegItem
 assert(R:Source(100,nil)==R.L.unknownSource,"missing source data uses the unknown label")
 assert(R:StatDisplay("future_stat",nil)=="future_stat  —","unknown statistic keys have a safe label")
@@ -300,11 +364,120 @@ local savedStatOrder=data.statOrder
 data.statOrder={"crit","future_stat","haste"}
 R:Refresh()
 assert(R.panel.statOrder:GetText()==R.L.crit..">"..R.L.haste,"unknown stat-order entries are skipped")
+data.statOrder={"mastery","crit","haste","versatility"}
+R:Refresh()
+local critInput, masteryInput=R.panel.statInputs.crit,R.panel.statInputs.mastery
+assert(masteryInput.anchor[4] < critInput.anchor[4],"the input follows its attribute when priority order changes")
+local note=R.panel.referenceNote
+assert(note:GetText()==R.L.referenceNote and note.color[1]==1 and note.color[2]<0.4 and note.color[3]<0.4,
+    "the recommendation note is localized and red")
+if locale=="zhCN" then assert(note:GetText()=="装备推荐，只作参考！") end
+assert(note.anchor[2]+note:GetWidth()/2==R.panel:GetWidth()/2
+    and critInput.anchor[5]<note.anchor[3]-note:GetHeight(),
+    "the note is centered with clearance above the attribute inputs")
+for _,row in ipairs(R.panel.gear) do
+    if row.slot==16 or row.slot==17 then
+        assert(-row.anchor[3]+row:GetHeight()<R.panel:GetHeight(),"the shifted weapon row fits inside the panel")
+    end
+end
+local critRow, hasteRow, masteryRow, versatilityRow=unpack(R.panel.stats)
+assert(masteryRow.anchor[3] > critRow.anchor[3] and critRow.anchor[3] > hasteRow.anchor[3]
+    and hasteRow.anchor[3] > versatilityRow.anchor[3],"attribute bars follow the order of the input columns")
+local firstSeparator=R.panel.statSeparators[1]
+firstSeparator.scripts.OnClick(firstSeparator)
+assert(firstSeparator.label:GetText()=="≈" and R:StatPrioritiesTied(71,"mythic_plus","mastery","crit"))
+firstSeparator.scripts.OnClick(firstSeparator)
+assert(firstSeparator.label:GetText()==">" and not R:StatPrioritiesTied(71,"mythic_plus","mastery","crit"))
 data.statOrder=savedStatOrder
+R:Refresh()
+assert(critRow.anchor[3] > hasteRow.anchor[3] and hasteRow.anchor[3] > masteryRow.anchor[3],
+    "attribute bars move back when the current priority changes")
+assert(critInput:IsShown() and critInput.maxLetters==4 and critInput.statValue:GetText()=="100")
+assert(critRow.target==100 and critRow.barMarker.color[1]==1 and not critRow.barMarkerOutline:IsShown())
+critInput:SetFocus()
+critInput:SetText("1333")
+R:Refresh()
+assert(critInput:GetText()=="1333" and not critInput.statValue:IsShown(),"refresh preserves a pending edit")
+critInput.scripts.OnEnterPressed(critInput)
+assert(R:GetStatTarget(71,"mythic_plus","crit")==1333 and critRow.target==1333 and critRow.median==100)
+assert(critInput.statValue:IsShown() and critInput.statValue:GetText()=="1333" and critInput:GetText()=="",
+    "all four saved digits are displayed by the centered font string")
+assert(critInput.statValue.color[1]==R.customStatTargetColor[1] and critRow.barMarker.color[1]==R.customStatTargetColor[1])
+assert(critRow.barMarker.anchor[4] > 190 and critRow.barMarkerOutline:IsShown())
+assert(R.panel.stats[2].barMarker.color[1]==1,"another stat keeps its white median line")
+R:StatTooltip(critRow)
+assert(GameTooltip.lines[#GameTooltip.lines-3][1]==R.L.customStatTarget)
+assert(GameTooltip.lines[#GameTooltip.lines][1]==R.L.statCompletion
+    and GameTooltip.lines[#GameTooltip.lines][2]=="7.5%","the tooltip displays the actual completion percentage")
+critInput:SetFocus()
+assert(critInput:GetText()=="1333" and critInput.cursorPosition==0 and not critInput.statValue:IsShown(),
+    "refocusing restores the full value into the edit box")
+critInput:SetText("30")
+critInput.scripts.OnEscapePressed(critInput)
+assert(critInput.statValue:GetText()=="1333","Escape restores the committed target")
+R.mode="raid";R:Refresh()
+assert(critInput.statValue:GetText()=="100" and critRow.target==100,"each mode has its own targets")
+R.mode="mythic_plus";R:Refresh()
+assert(critInput.statValue:GetText()=="1333")
+local getSpecInfo=C_SpecializationInfo.GetSpecializationInfo
+C_SpecializationInfo.GetSpecializationInfo=function() return 72,"Fury",nil,123 end
+R:Refresh()
+assert(critInput.statValue:GetText()=="100" and critRow.target==100,"each specialization has its own targets")
+C_SpecializationInfo.GetSpecializationInfo=getSpecInfo
+R:Refresh()
+R:SetStatTarget(71,"mythic_plus","crit","10000")
+assert(R:GetStatTarget(71,"mythic_plus","crit")==1333,"oversized input cannot replace a target")
+critInput:SetFocus()
+critInput:SetText("")
+critInput.scripts.OnEnterPressed(critInput)
+assert(R:GetStatTarget(71,"mythic_plus","crit")==nil and critInput.statValue:GetText()=="100")
+assert(critRow.target==100 and critRow.barMarker.color[1]==1 and not critRow.barMarkerOutline:IsShown())
+local savedRatings=R.C.Ratings
+R.C.Ratings=function() return {crit=95,haste=108,mastery=180,versatility=0} end
+R:Refresh()
+for _,row in ipairs(R.panel.stats) do
+    assert(math.abs(row.barMarker.anchor[4]-200)<0.01,"each positive target uses the same fixed marker position")
+end
+assert(math.abs(critRow.barFill:GetWidth()-190)<0.01 and math.abs(hasteRow.barFill:GetWidth()-216)<0.01
+    and math.abs(masteryRow.barFill:GetWidth()-260)<0.01 and not versatilityRow.barFill:IsShown(),
+    "the bars represent completion and cap overflow at the right edge")
+GameTooltip.lines={}
+R:StatTooltip(masteryRow)
+assert(GameTooltip.lines[#GameTooltip.lines][2]=="180.0%","the tooltip is not capped at 130 percent")
+R:SetStatTarget(71,"mythic_plus","crit","0")
+R:Refresh()
+assert(R:GetStatTarget(71, "mythic_plus", "crit") == nil and critRow.target == 100
+    and critRow.completion == 0.95 and critRow.barMarker:IsShown(),
+    "a zero target clears the override and restores the recommendation")
+R:SetStatTarget(71,"mythic_plus","crit","")
+R.C.Ratings=savedRatings
 R:Refresh()
 --侧栏徽章同样按成对槽位查找名次。
 local badge,ranked=R:GearBadge(data.gearSlots,12,ringLink(200))
-assert(badge==R.L.bis and ranked,"partner-slot bis earns the badge")
+assert(badge==R.L.bis and ranked,"a TOP1 BIS has the BIS badge on either ring slot")
+local sharedRanks={
+    [11]={top3={{itemID=200,bis=true},{itemID=201,bis=true},{itemID=202,bis=true}},
+        rankedItems={200,201,202}},
+    [12]={top3={{itemID=201,bis=true},{itemID=202,bis=true}}},
+}
+assert(R:GearBadge(sharedRanks,11,ringLink(200))==R.L.bis
+    and R:GearBadge(sharedRanks,12,ringLink(201))==R.L.bis
+    and R:GearBadge(sharedRanks,12,ringLink(202))==topLabel(3),
+    "in a shared ranking, only the flagged first two entries can both display BIS")
+assert(R:UpgradeRank(sharedRanks,11,200)==1 and R:UpgradeRank(sharedRanks,12,201)==2,
+    "two BIS badges still have distinct upgrade ranks")
+sharedRanks[11].top3[1].bis=nil
+sharedRanks[11].top3[3].bis=nil
+sharedRanks[12].top3[2].bis=nil
+assert(R:GearBadge(sharedRanks,11,ringLink(200))==topLabel(1)
+    and R:GearBadge(sharedRanks,11,ringLink(201))==R.L.bis,
+    "the shared TOP2 can display BIS independently if there is no BIS below it")
+sharedRanks[11].rankedItems[4]=204
+sharedRanks[11].bisItems={[204]=true}
+assert(R:GearBadge(sharedRanks,11,ringLink(200))==R.L.bis
+    and R:GearBadge(sharedRanks,12,ringLink(201))==R.L.bis
+    and R:GearBadge(sharedRanks,12,ringLink(204))==topLabel(4),
+    "when a confirmed BIS falls below the first two, both leading badges show BIS and TOP4 keeps its rank")
 badge,ranked=R:GearBadge(data.gearSlots,11,ringLink(999))
 assert(badge==R.L.unrankedShort and not ranked,"unlisted items stay gray")
 owner.slotCache[11]=nil;owner.slotCache[12]=nil;owner.slotCache[13]=nil;owner.slotCache[14]=nil
@@ -367,9 +540,15 @@ R:Open(owner);combat=true
 before=created
 R:RequestRefresh();R:Refresh()
 assert(created==before and R.dirty)
+critInput:SetFocus()
+critInput:SetText("977")
+critInput.scripts.OnEnterPressed(critInput)
+assert(R:GetStatTarget(71, R.mode, "crit") ~= 977, "Combat cannot save an edit against the last visible specialization")
 combat=false
 owner:Hide();assert(not R.panel:IsShown())
+R:SetStatTarget(71,R.mode,"crit","900")
 owner:Show();owner.unit="target";R:Open(owner);assert(not R.personal)
+assert(not critInput:IsShown() and critRow.target==100,"inspection uses the sample median and hides personal inputs")
 data.expiresAt=99;R:Refresh();assert(not R.data and R.reason==R.L.expired)
 assert(R.panel.status:GetText()==R.L.expired and not R.panel.stats[1]:IsShown(),"expired-data reason is visible")
 data.expiresAt=nil;QFXGearData.schemaVersion=999;R:Refresh();assert(R.reason==R.L.incompatible)

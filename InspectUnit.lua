@@ -13,10 +13,7 @@ local GetItemSetInfoAPI = C_Item.GetItemSetInfo
 local GetLootJournalItemSetItemsAPI = C_LootJournal.GetItemSetItems
 local GetItemQualityColorAPI = C_Item and C_Item.GetItemQualityColor or GetItemQualityColor
 local L = ns.L or {}
-local Readable = ns.Readable or function(value)
-    if issecretvalue and issecretvalue(value) then return nil end
-    return value
-end
+local Readable = ns.Readable
 
 --bliz func
 --裝備清單
@@ -40,47 +37,12 @@ local slots_retail = {
 
 }
 
-local slots_wotlk = {
-    { index = 1, name = HEADSLOT, },
-    { index = 2, name = NECKSLOT, },
-    { index = 3, name = SHOULDERSLOT, },
-    { index = 5, name = CHESTSLOT, },
-    { index = 6, name = WAISTSLOT, },
-    { index = 7, name = LEGSSLOT, },
-    { index = 8, name = FEETSLOT, },
-    { index = 9, name = WRISTSLOT, },
-    { index = 10, name = HANDSSLOT, },
-    { index = 11, name = FINGER0SLOT, },
-    { index = 12, name = FINGER1SLOT, },
-    { index = 13, name = TRINKET0SLOT, },
-    { index = 14, name = TRINKET1SLOT, },
-    { index = 15, name = BACKSLOT, },
-    { index = 16, name = MAINHANDSLOT, },
-    { index = 17, name = SECONDARYHANDSLOT, },
-    { index = 18, name = RANGEDSLOT, },
-    { index = 4, name = SHIRTSLOT, },
-    { index = 19, name = TABARDSLOT, },
-}
+local slots_classic = {unpack(slots_retail)}
+slots_classic[#slots_classic + 1] = {index = 18, name = RANGEDSLOT}
 
-local slots_classic = {
-    { index = 1, name = HEADSLOT, },
-    { index = 2, name = NECKSLOT, },
-    { index = 3, name = SHOULDERSLOT, },
-    { index = 5, name = CHESTSLOT, },
-    { index = 6, name = WAISTSLOT, },
-    { index = 7, name = LEGSSLOT, },
-    { index = 8, name = FEETSLOT, },
-    { index = 9, name = WRISTSLOT, },
-    { index = 10, name = HANDSSLOT, },
-    { index = 11, name = FINGER0SLOT, },
-    { index = 12, name = FINGER1SLOT, },
-    { index = 13, name = TRINKET0SLOT, },
-    { index = 14, name = TRINKET1SLOT, },
-    { index = 15, name = BACKSLOT, },
-    { index = 16, name = MAINHANDSLOT, },
-    { index = 17, name = SECONDARYHANDSLOT, },
-    { index = 18, name = RANGEDSLOT, },
-}
+local slots_wotlk = {unpack(slots_classic)}
+slots_wotlk[#slots_wotlk + 1] = {index = 4, name = SHIRTSLOT}
+slots_wotlk[#slots_wotlk + 1] = {index = 19, name = TABARDSLOT}
 
 local slots = slots_retail
 if WOW_PROJECT_ID == WOW_PROJECT_WRATH_CLASSIC then
@@ -117,7 +79,7 @@ local function FormatUpgradePrefix(text, link, isVenomforged)
     return format("|c%s[%s]|r %s", color, text, link)
 end
 
-local function FormatInspectItemText(link, name)
+local function BuildInspectItemText(link, name)
     if (issecretvalue and issecretvalue(link)) then return name or "" end
     if (not link or not InspectForEllesmereUIDB or not InspectForEllesmereUIDB.ShowUpgradeInfo) then
         return link or name or ""
@@ -126,38 +88,45 @@ local function FormatInspectItemText(link, name)
     local isVenomforged = IsVenomforged(link)
     local crafting = C_TradeSkillUI
     local crafted = crafting and crafting.GetItemCraftedQualityInfo and crafting.GetItemCraftedQualityInfo(link)
-    local craftedQuality = crafted and crafted.quality
+    crafted = Readable(crafted)
+    if type(crafted) ~= "table" or (issecrettable and issecrettable(crafted)) then crafted = nil end
+    local craftedQuality = crafted and Readable(crafted.quality)
     if (not craftedQuality and crafting and crafting.GetItemCraftedQualityByItemInfo) then
         craftedQuality = crafting.GetItemCraftedQualityByItemInfo(link)
     end
     if (issecretvalue and issecretvalue(craftedQuality)) then craftedQuality = nil end
     if (type(craftedQuality) == "number" and craftedQuality > 0 and craftedQuality <= 5) then
-        local atlas = crafted and (crafted.iconChat or crafted.iconSmall or crafted.icon)
+        local atlas = crafted and (Readable(crafted.iconChat) or Readable(crafted.iconSmall) or Readable(crafted.icon))
             or ("Professions-ChatIcon-Quality-Tier" .. craftedQuality)
         local qualityIcon = format("|A:%s:14:14|a", atlas)
         local displayLink = link:gsub("|A:Professions%-ChatIcon%-Quality%-Tier%d+:[^|]*|a", "")
-        return FormatUpgradePrefix(format("%s %s", L.CraftedEquipment or "Crafted", qualityIcon), displayLink, isVenomforged)
+        return FormatUpgradePrefix(format("%s %s", L.CraftedEquipment or "Crafted", qualityIcon), displayLink, isVenomforged), true
     end
 
     local info = GetItemUpgradeInfoAPI and GetItemUpgradeInfoAPI(link)
-    if (not info or not info.trackString or info.trackString == "") then
+    info = Readable(info)
+    if type(info) ~= "table" or (issecrettable and issecrettable(info)) then info = nil end
+    local track = info and Readable(info.trackString)
+    if not track or track == "" then
         local label = isVenomforged and (L.VenomforgedEquipment or "Ascendant Venomforged")
             or (L.NoUpgradeTrack or "No upgrade track")
-        return FormatUpgradePrefix(label, link, isVenomforged)
+        return FormatUpgradePrefix(label, link, isVenomforged), info ~= nil and track == ""
     end
-    if (info.currentLevel ~= nil and info.maxLevel ~= nil) then
-        return FormatUpgradePrefix(format("%s %d/%d", info.trackString, info.currentLevel, info.maxLevel), link, isVenomforged)
+    local current, maximum = Readable(info.currentLevel), Readable(info.maxLevel)
+    if current ~= nil and maximum ~= nil then
+        return FormatUpgradePrefix(format("%s %d/%d", track, current, maximum), link, isVenomforged), true
     end
 
-    return FormatUpgradePrefix(info.trackString, link, isVenomforged)
+    return FormatUpgradePrefix(track, link, isVenomforged), true
 end
 
-local function SafeGetItemSetID(link)
-    if (not link) then return end
-    local info = { pcall(GetItemInfoAPI, link) }
-    local setID = info[17]
-    if (info[1] and type(setID) == "number" and setID > 0) then
-        return setID
+local function SafeGetItemSetID(entry)
+    if entry.setID ~= nil then return entry.setID end
+    local ok, name, _, _, _, _, _, _, _, _, _, _, _, _, _, _, setID = pcall(GetItemInfoAPI, entry.link)
+    setID = Readable(setID)
+    if ok and Readable(name) then
+        entry.setID = type(setID) == "number" and setID > 0 and setID or false
+        return entry.setID
     end
 end
 
@@ -169,12 +138,15 @@ local function SafeGetItemSetName(setID)
     end
 end
 
+local setPieceCounts = {}
 local function GetItemSetMaxPieces(setID, equippedCount)
     local maxPieces = equippedCount or 0
     if (not setID) then
         return maxPieces
     end
 
+    local count = setPieceCounts[setID]
+    if count then return max(maxPieces, count) end
     local ok, items = pcall(GetLootJournalItemSetItemsAPI, setID)
     if (not ok or type(items) ~= "table") then
         return maxPieces
@@ -189,16 +161,17 @@ local function GetItemSetMaxPieces(setID, equippedCount)
         end
     end
 
+    if invTypeCount > 0 then setPieceCounts[setID] = invTypeCount end
     return max(maxPieces, invTypeCount)
 end
 
-local function GetUnitItemSetSummary(unit, slotCache)
+local function GetUnitItemSetSummary(slotCache)
     local sets = {}
     for _, slot in ipairs(slots) do
         local info = slotCache and slotCache[slot.index]
         local level, link = info and info.level, info and info.link
         if (link and level and level > 0) then
-            local setID = SafeGetItemSetID(link)
+            local setID = SafeGetItemSetID(info)
             if (setID) then
                 local setInfo = sets[setID]
                 if (not setInfo) then
@@ -313,6 +286,7 @@ local function GetInspectItemListFrame(parent)
             itemframe.label.text:SetPoint("CENTER", 0, 0)
             itemframe.label.text:SetJustifyV("MIDDLE")
             itemframe.label.text:SetWordWrap(false)
+            itemframe.slotName = v.name
             itemframe.label.text:SetText(v.name)
             itemframe.label.text:SetTextColor(0, 0.9, 0.9)
             itemframe.levelString = itemframe:CreateFontString(nil, "ARTWORK", itemfont)
@@ -385,10 +359,13 @@ end
 
 --顯示面板
 function ShowInspectItemListFrame(unit, parent, ilevel, maxLevel)
-    if (not parent:IsShown()) then return end
+    if not parent:IsShown() or (parent.IsVisible and not parent:IsVisible()) then return end
     local frame = GetInspectItemListFrame(parent)
     --同目标重复构建时宽度只增不减：徽章/名称/宝石分批到达，重算会忽宽忽窄
-    local sameView = frame:IsShown() and frame.unit == unit
+    local guid = UnitGUID and Readable(UnitGUID(unit))
+    local green = GetLocale():sub(1, 2) == "zh" and InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowPluginGreenState
+    local sameView = frame:IsShown() and guid ~= nil and frame.guid == guid and frame.green == green
+    frame.guid, frame.green = guid, green
     local class = select(2, UnitClass(unit))
     if issecretvalue and issecretvalue(class) then class = nil end
     local color = RAID_CLASS_COLORS[class] or NORMAL_FONT_COLOR
@@ -412,26 +389,38 @@ function ShowInspectItemListFrame(unit, parent, ilevel, maxLevel)
     for key in pairs(frame.itemStats) do frame.itemStats[key] = nil end
     frame.itemLevel = Readable(ilevel)
     for i, v in ipairs(slots) do
-        _, level, name, link, quality = LibItemInfo:GetUnitItemInfo(unit, v.index, frame.itemStats)
+        local entry = frame.slotCache[v.index] or {}
+        _, level, name, link, quality = LibItemInfo:GetUnitItemInfo(unit, v.index, frame.itemStats, entry)
         level, name, link, quality = Readable(level), Readable(name), Readable(link), Readable(quality)
         level = type(level) == "number" and level or 0
-        --保留裝備實例的完整寶石/製作品質資料，不依賴 GetItemInfo 返回的展示連結。
-        link = Readable(GetInventoryItemLink(unit, v.index)) or link
-        local entry = frame.slotCache[v.index] or {}
+        --完整裝備連結保留寶石和製作品質。舊版物品庫沒有 slot 輸出。
+        if entry.inventoryLink == nil then entry.inventoryLink = Readable(GetInventoryItemLink(unit, v.index)) or false end
+        link = entry.inventoryLink or link
+        entry.inventoryLink = nil
+        if entry.link ~= link then entry.setID, entry.upgradeText = nil, nil end
         entry.level, entry.name, entry.link, entry.quality = level, name, link, quality
         frame.slotCache[v.index] = entry
         itemframe = frame["item"..i]
+        entry.row = itemframe
         itemframe.name = name
         itemframe.link = link
         itemframe.level = level
         itemframe.quality = quality
-        itemframe.itemString:SetWidth(0)
-        itemframe.badgeString:SetWidth(0)
         itemframe.badgeString:SetText("")
         itemframe.badgeRanked = nil
         if (level > 0) then
             itemframe.levelString:SetText(format("%d", floor(level)))
-            local text = FormatInspectItemText(link, name)
+            local text
+            if InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowUpgradeInfo and link then
+                text = entry.upgradeText
+                if not text then
+                    local resolved
+                    text, resolved = BuildInspectItemText(link, name)
+                    if resolved then entry.upgradeText = text end
+                end
+            else
+                text = link or name or ""
+            end
             local gearSlots = frame.recommendationData and frame.recommendationData.gearSlots
             if (recommendations) then
                 local badge, ranked = recommendations:GearBadge(gearSlots, v.index, link)
@@ -461,7 +450,7 @@ function ShowInspectItemListFrame(unit, parent, ilevel, maxLevel)
         LibEvent:trigger("INSPECT_ITEMFRAME_UPDATED", itemframe)
     end
     if (InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowInspectItemSetSummary) then
-        local setName, equippedCount, maxPieces = GetUnitItemSetSummary(unit, frame.slotCache)
+        local setName, equippedCount, maxPieces = GetUnitItemSetSummary(frame.slotCache)
         if (setName and equippedCount and maxPieces and maxPieces > 0) then
             frame.setSummary:SetText(format("%s (%d/%d)", setName, equippedCount, maxPieces))
             frame.setSummary:Show()
@@ -488,68 +477,94 @@ function ShowInspectItemListFrame(unit, parent, ilevel, maxLevel)
     local labelWidth, badgeWidth, digitCount = 0, 0, 3
     for i in ipairs(slots) do
         local row = frame["item"..i]
-        labelWidth = max(labelWidth, row.prefixWidth or 0, row.label.text:GetStringWidth() + 4)
-        badgeWidth = max(badgeWidth, row.badgeString:GetStringWidth())
+        labelWidth = max(labelWidth, row.prefixWidth or (row.label.text:GetStringWidth() + 4))
+        badgeWidth = max(badgeWidth, (row.badgeString.GetUnboundedStringWidth or row.badgeString.GetStringWidth)(row.badgeString))
         digitCount = max(digitCount, #(row.levelString:GetText() or ""))
     end
     local measure = EnsureLevelDigit(frame.item1, 1)
-    measure:SetWidth(0)
     local font, fontSize, fontFlags = measure:GetFont()
     local scale = frame.GetEffectiveScale and frame:GetEffectiveScale() or 1
     local metrics = frame.digitMetrics
     if not metrics or metrics.font ~= font or metrics.size ~= fontSize or metrics.flags ~= fontFlags or metrics.scale ~= scale then
         metrics = {font=font, size=fontSize, flags=fontFlags, scale=scale, width=0, advance=0}
+        local measureWidth = measure.GetUnboundedStringWidth or measure.GetStringWidth
+        local text = measure:GetText()
         for digit = 0, 9 do
             measure:SetText(tostring(digit))
-            metrics.width = max(metrics.width, measure:GetStringWidth())
+            metrics.width = max(metrics.width, measureWidth(measure))
             --連續數字平均寬度排除單一字串邊界留白，保留正常數字的緊湊字距。
             measure:SetText(string.rep(tostring(digit), 10))
-            metrics.advance = max(metrics.advance, measure:GetStringWidth() / 10)
+            metrics.advance = max(metrics.advance, measureWidth(measure) / 10)
         end
+        measure:SetText(text or "")
         frame.digitMetrics = metrics
     end
-    local digitWidth, digitAdvance = metrics.width, metrics.advance
-    digitAdvance = ns.Skin.Pixel(digitAdvance, frame, "ceil")
-    digitWidth = ns.Skin.Pixel(max(digitWidth, digitAdvance), frame, "ceil")
+    local pixel = ns.Skin.Pixel
+    local digitAdvance = pixel(metrics.advance, frame, "ceil", scale)
+    local digitWidth = pixel(max(metrics.width, digitAdvance), frame, "ceil", scale)
     local levelWidth = digitWidth + digitAdvance * (digitCount - 1)
-    badgeWidth = ns.Skin.Pixel(badgeWidth, frame, "ceil")
-    local levelX = ns.Skin.Pixel(labelWidth + 4, frame)
-    local badgeX = ns.Skin.Pixel(levelX + levelWidth + 3, frame)
-    local nameX = ns.Skin.Pixel(badgeX + badgeWidth + (badgeWidth > 0 and 4 or 0), frame)
+    badgeWidth = pixel(badgeWidth, frame, "ceil", scale)
+    local levelX = pixel(labelWidth + 4, frame, nil, scale)
+    local badgeX = pixel(levelX + levelWidth + 3, frame, nil, scale)
+    local nameX = pixel(badgeX + badgeWidth + (badgeWidth > 0 and 4 or 0), frame, nil, scale)
+    local layout = frame.rowLayout
+    local reposition = not layout or layout.labelWidth ~= labelWidth or layout.badgeX ~= badgeX
+        or layout.badgeWidth ~= badgeWidth or layout.digitWidth ~= digitWidth or layout.digitAdvance ~= digitAdvance
+        or layout.digitCount ~= digitCount or layout.nameX ~= nameX
+    if reposition then
+        frame.rowLayout = {labelWidth = labelWidth, badgeX = badgeX, badgeWidth = badgeWidth,
+            digitWidth = digitWidth, digitAdvance = digitAdvance, digitCount = digitCount, nameX = nameX}
+    end
     for i in ipairs(slots) do
         local row = frame["item"..i]
-        local nameWidth = ns.Skin.Pixel(min(260, row.itemString:GetStringWidth()), frame, "ceil")
-        row.label:SetWidth(labelWidth)
-        row.label.text:SetWidth(labelWidth - 4)
-        row.levelString:SetWidth(levelWidth)
-        row.levelString:ClearAllPoints()
-        row.levelString:SetPoint("LEFT", row, "LEFT", levelX, 0)
-        local text = row.levelString:GetText() or ""
-        text = string.rep(" ", digitCount - #text) .. text
-        for digitIndex = 1, digitCount do
-            local digit = EnsureLevelDigit(row, digitIndex)
-            local character = text:sub(digitIndex, digitIndex)
-            digit:SetText(character == " " and "" or character)
-            digit:SetWidth(digitWidth)
-            digit:ClearAllPoints()
-            digit:SetPoint("LEFT", row, "LEFT", levelX + (digitIndex - 1) * digitAdvance, 0)
-            digit:Show()
+        local itemString = row.itemString
+        local measureWidth = itemString.GetUnboundedStringWidth or itemString.GetStringWidth
+        local nameWidth = pixel(min(260, measureWidth(itemString)), frame, "ceil", scale)
+        if reposition then
+            row.label:SetWidth(labelWidth)
+            row.label.text:SetWidth(labelWidth - 4)
+            row.levelString:SetWidth(levelWidth)
+            row.levelString:ClearAllPoints()
+            row.levelString:SetPoint("LEFT", row, "LEFT", levelX, 0)
+            row.badgeString:SetWidth(badgeWidth)
+            row.badgeString:ClearAllPoints()
+            row.badgeString:SetPoint("LEFT", row, "LEFT", badgeX, 0)
+            itemString:ClearAllPoints()
+            itemString:SetPoint("LEFT", row, "LEFT", nameX, 0)
         end
-        for digitIndex = digitCount + 1, #row.levelDigits do row.levelDigits[digitIndex]:Hide() end
-        row.badgeString:SetWidth(badgeWidth)
-        row.badgeString:ClearAllPoints()
-        row.badgeString:SetPoint("LEFT", row, "LEFT", badgeX, 0)
-        row.itemString:SetWidth(nameWidth)
-        row.itemString:ClearAllPoints()
-        row.itemString:SetPoint("LEFT", row, "LEFT", nameX, 0)
-        row.width = nameX + nameWidth
-        row:SetWidth(row.width)
-        width = max(width, row.width)
+        local text = row.levelString:GetText() or ""
+        if reposition or text ~= row.digitText then
+            row.digitText = text
+            local leftPadding = digitCount - #text
+            for digitIndex = 1, digitCount do
+                local digit = EnsureLevelDigit(row, digitIndex)
+                local textIndex = digitIndex - leftPadding
+                digit:SetText(textIndex > 0 and text:sub(textIndex, textIndex) or "")
+                if reposition then
+                    digit:SetWidth(digitWidth)
+                    digit:ClearAllPoints()
+                    digit:SetPoint("LEFT", row, "LEFT", levelX + (digitIndex - 1) * digitAdvance, 0)
+                    digit:Show()
+                end
+            end
+            for digitIndex = digitCount + 1, #row.levelDigits do row.levelDigits[digitIndex]:Hide() end
+        end
+        if row.nameWidth ~= nameWidth then
+            row.nameWidth = nameWidth
+            itemString:SetWidth(nameWidth)
+        end
+        local rowWidth = nameX + nameWidth
+        if row.width ~= rowWidth then
+            row.width = rowWidth
+            row:SetWidth(rowWidth)
+        end
+        width = max(width, rowWidth)
     end
     local newWidth = width + 36
     if (sameView) then
-        newWidth = max(newWidth, frame:GetWidth())
+        newWidth = max(newWidth, frame.gemBaseWidth or 0)
     end
+    frame.gemBaseWidth = newWidth
     frame:SetWidth(newWidth)
     frame:Show()
 
@@ -574,7 +589,8 @@ end)
 --@see InspectCore.lua 
 LibEvent:attachTrigger("UNIT_INSPECT_READY, UNIT_REINSPECT_READY", function(self, data)
     if (InspectForEllesmereUIDB and not InspectForEllesmereUIDB.ShowInspectItemSheet) then return end
-    if (InspectFrame and InspectFrame.unit and UnitGUID(InspectFrame.unit) == data.guid) then
+    local guid = InspectFrame and InspectFrame.unit and Readable(UnitGUID(InspectFrame.unit))
+    if guid and guid == data.guid then
         local frame = ShowInspectItemListFrame(InspectFrame.unit, InspectFrame, data.ilevel, data.maxLevel)
         LibEvent:trigger("INSPECT_FRAME_COMPARE", frame)
     end

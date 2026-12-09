@@ -44,6 +44,27 @@ local RemovedDBKeys = {
     "PaperDollItemLevelOutsideString", "ItemLevelAnchorPoint",
 }
 
+local settingEvents = {
+    ShowColoredItemLevelString = "ITEMLEVEL_DISPLAY_CHANGED",
+    ShowItemSlotString = "ITEMLEVEL_DISPLAY_CHANGED",
+    ShowGearDurability = "GEAR_DURABILITY_DISPLAY_CHANGED",
+    ShowPluginGreenState = "INSPECT_GREEN_STATE_CHANGED",
+}
+
+function ns.GetSetting(key)
+    local db = InspectForEllesmereUIDB
+    if db and db[key] ~= nil then return db[key] end
+    return DefaultDB[key]
+end
+
+function ns.SetSetting(key, value)
+    if not InspectForEllesmereUIDB then InspectForEllesmereUIDB = {} end
+    InspectForEllesmereUIDB[key] = value
+    local event = settingEvents[key]
+    if event then LibEvent:trigger(event) end
+    if key == "GearDurabilityAnchorPoint" then LibEvent:trigger("ANCHOR_POINT_CHANGED", key, value) end
+end
+
 local options = {
     { key = "ShowGemAndEnchant" },
     { key = "EnableItemLevel",
@@ -61,10 +82,7 @@ local options = {
         { key = "GearDurabilityAnchorPoint", xpos = 488, ypos = 44 },
       },
     },
-    { key = "ShowGearDurability",
-        checkedFunc = function() LibEvent:trigger("GEAR_DURABILITY_DISPLAY_CHANGED") end,
-        uncheckedFunc = function() LibEvent:trigger("GEAR_DURABILITY_DISPLAY_CHANGED") end,
-    },
+    { key = "ShowGearDurability" },
     { key = "ShowInspectAngularBorder" },
     { key = "ShowInspectColoredLabel" },
     { key = "ShowCharacterItemSheet" },
@@ -93,9 +111,7 @@ local function CallCustomFunc(self)
 end
 
 local function StatusSubCheckbox(self, status)
-    local checkbox
-    for i = 1, self:GetNumChildren() do
-        checkbox = select(i, self:GetChildren())
+    for _, checkbox in ipairs({self:GetChildren()}) do
         if (checkbox.key) then
             checkbox:SetEnabled(status)
             StatusSubCheckbox(checkbox, status)
@@ -109,8 +125,8 @@ local function StatusSubCheckbox(self, status)
 end
 
 local function OnClickCheckbox(self)
-    local status = self:GetChecked()
-    InspectForEllesmereUIDB[self.key] = status
+    local status = not not self:GetChecked()
+    ns.SetSetting(self.key, status)
     StatusSubCheckbox(self, status)
     CallCustomFunc(self)
 end
@@ -187,9 +203,8 @@ local function CreateAnchorFrame(anchorInfo, parent)
         button:SetScript("OnClick", function(self)
             local parent = self:GetParent()
             local anchorPoint = self.anchorPoint
-            InspectForEllesmereUIDB[parent.anchorkey] = anchorPoint
+            ns.SetSetting(parent.anchorkey, anchorPoint)
             UpdateAnchorFrame(parent)
-            LibEvent:trigger("ANCHOR_POINT_CHANGED", parent.anchorkey, anchorPoint)
         end)
         frame[anchorPoint] = button
     end
@@ -237,21 +252,16 @@ local function CreateCheckbox(list, parent, anchor, offsetx, offsety)
             for _, anchorInfo in ipairs(v.anchors) do
                 CreateAnchorFrame(anchorInfo, checkbox)
             end
-        else
-            CreateAnchorFrame(v.anchorkey, checkbox)
         end
     end
     return offsety
 end
 
 local function InitCheckbox(parent)
-    local checkbox
-    for i = 1, parent:GetNumChildren() do
-        checkbox = select(i, parent:GetChildren())
+    for _, checkbox in ipairs({parent:GetChildren()}) do
         if (checkbox.key) then
-            checkbox:SetChecked(InspectForEllesmereUIDB[checkbox.key])
+            checkbox:SetChecked(not not ns.GetSetting(checkbox.key))
             StatusSubCheckbox(checkbox, checkbox:GetChecked())
-            CallCustomFunc(checkbox)
             InitCheckbox(checkbox)
         end
     end
@@ -269,29 +279,35 @@ frame.title:SetText(displayName)
 frame.name = displayName
 ns.SettingsFrame = frame
 
-CreateCheckbox(options, frame, frame.title, 18, 9)
+local function RefreshOptions()
+    if not InspectForEllesmereUIDB then return end
+    if not frame.optionsCreated then
+        CreateCheckbox(options, frame, frame.title, 18, 9)
+        frame.optionsCreated = true
+    end
+    InitCheckbox(frame)
+    for _, anchorFrame in ipairs(AnchorFrames) do
+        UpdateAnchorFrame(anchorFrame)
+    end
+end
+
+frame:HookScript("OnShow", RefreshOptions)
 
 LibEvent:attachEvent("VARIABLES_LOADED", function()
     if (not InspectForEllesmereUIDB) then
         InspectForEllesmereUIDB = {}
     end
-    if (not InspectForEllesmereUIDB.version or InspectForEllesmereUIDB.version <= DefaultDB.version) then
-        InspectForEllesmereUIDB.version = DefaultDB.version
-        for k, v in pairs(DefaultDB) do
-            if (InspectForEllesmereUIDB[k] == nil) then
-                InspectForEllesmereUIDB[k] = v
-            end
-        end
+    local version = tonumber(InspectForEllesmereUIDB.version)
+    if not version or version < VERSION then InspectForEllesmereUIDB.version = VERSION end
+    for k, v in pairs(DefaultDB) do
+        if InspectForEllesmereUIDB[k] == nil then InspectForEllesmereUIDB[k] = v end
     end
     InspectForEllesmereUIDB.ShowCorruptedMark = nil
     InspectForEllesmereUIDB.EnchantParts = nil
     for _, key in ipairs(RemovedDBKeys) do
         InspectForEllesmereUIDB[key] = nil
     end
-    InitCheckbox(frame)
-    for _, anchorFrame in ipairs(AnchorFrames) do
-        UpdateAnchorFrame(anchorFrame)
-    end
+    if frame:IsShown() then RefreshOptions() end
 end)
 
 if InterfaceOptions_AddCategory then
@@ -305,6 +321,16 @@ end
 SLASH_InspectForEllesmereUI1 = "/inspectforellesmereui"
 SLASH_InspectForEllesmereUI2 = "/ifeui"
 function SlashCmdList.InspectForEllesmereUI(msg, editbox)
+    local command, argument = (msg or ""):match("^%s*(%S+)%s*(.-)%s*$")
+    local recommendations = ns.Recommendations
+    if command == "threshold" and recommendations and recommendations.GetUpgradeTolerance then
+        if argument ~= "" and not recommendations:SetUpgradeTolerance(tonumber(argument)) then
+            print(recommendations.L.upgradeToleranceHelp)
+        else
+            print(recommendations.L.upgradeToleranceStatus:format(recommendations:GetUpgradeTolerance()))
+        end
+        return
+    end
     if InterfaceOptionsFrame_OpenToCategory then
         InterfaceOptionsFrame_OpenToCategory(frame)
     elseif Settings then

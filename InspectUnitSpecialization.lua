@@ -11,7 +11,8 @@ local GetSpecializationInfoAPI = C_SpecializationInfo and C_SpecializationInfo.G
 
 hooksecurefunc("ShowInspectItemListFrame", function(unit, parent, itemLevel, maxLevel)
     local frame = parent.inspectFrame
-    if (not frame) then return end
+    if not frame or not parent:IsShown() or not frame:IsShown() or frame.unit ~= unit
+        or (frame.IsVisible and not frame:IsVisible()) then return end
     if (not frame.specicon) then
         frame.specicon = frame:CreateTexture(nil, "BORDER")
         frame.specicon:SetSize(42, 42)

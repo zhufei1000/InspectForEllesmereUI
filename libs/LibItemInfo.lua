@@ -91,7 +91,7 @@ function lib:HasLocalCached(item, checkGems)
     end
     if (not item or item == "" or item == "0") then return true end
     if (tonumber(item)) then
-        return select(10, GetItemInfo(tonumber(item)))
+        return Readable(GetItemInfoAPI(tonumber(item))) ~= nil
     else
         local id, gem1, gem2, gem3 = string.match(item, "item:(%d+):[^:]*:(%d-):(%d-):(%d-):")
         if (not id) then
@@ -133,12 +133,12 @@ function lib:GetItemInfoViaAPI(link, stats, withoutExtra)
     end
 end
 
---兼容舊接口：不再使用Tooltip，直接走API
+-- Deprecated compatibility alias. Item data comes from C_Item.
 function lib:GetItemInfoViaTooltip(link, stats, withoutExtra)
     return self:GetItemInfoViaAPI(link, stats, withoutExtra)
 end
 
---獲取容器裏物品裝備等級
+-- Deprecated compatibility method for older callers.
 function lib:GetContainerItemLevel(pid, id)
     local link
     if (pid and id) then
@@ -151,47 +151,102 @@ function lib:GetContainerItemLevel(pid, id)
 end
 
 --獲取UNIT物品實際等級信息（API）
-function lib:GetUnitItemInfo(unit, index, stats)
-    if (not Readable(UnitExists(unit))) then return 1, -1 end
-    local link = Readable(GetInventoryItemLink(unit, index))
-    if (not link or link == "") then
-        -- 檢視同步邊界可能暫時沒有link，標記為未知以便重試
-        if (Readable(GetInventoryItemID(unit, index))) then
-            return 1, 0
-        end
-        return 0, 0
-    end
-    if (not self:HasLocalCached(link, false)) then
-        return 1, 0
+local function GetEquippedLink(unit, index)
+    local link = GetInventoryItemLink(unit, index)
+    if issecretvalue and issecretvalue(link) then return false end
+    if type(link) == "string" and link ~= "" then return link end
+    local id = GetInventoryItemID(unit, index)
+    if issecretvalue and issecretvalue(id) then return false end
+    if id then return false end
+end
+
+local function GetUnitItemInfo(link, stats)
+    if link == false then return 1, 0 end
+    if not link then return 0, 0 end
+    if not link:match("item:%d+:") then
+        local level = GetItemLevelViaAPI(link)
+        if not level then return 1, 0 end
+        lib:GetStatsViaAPI(link, stats)
+        return 0, level, link
     end
     local level = GetItemLevelViaAPI(link)
-    if (not level) then
-        return 1, 0
+    if not level then return 1, 0 end
+    local name, itemLink, quality, baseLevel, minimum, class, subclass, stack, equipSlot, icon,
+        price, classID, subclassID, bindType, expansionID, setID, reagent = GetItemInfo(link)
+    if not name then return 1, 0 end
+    lib:GetStatsViaAPI(link, stats)
+    return 0, level, name, itemLink, quality, baseLevel, minimum, class, subclass, stack,
+        equipSlot, icon, price, classID, subclassID, bindType, expansionID, setID, reagent
+end
+
+function lib:GetUnitItemInfo(unit, index, stats, slot)
+    if not Readable(UnitExists(unit)) then
+        if slot then slot.inventoryLink = false end
+        return 1, -1
     end
-    self:GetStatsViaAPI(link, stats)
-    if (string.match(link, "item:(%d+):")) then
-        return 0, level, GetItemInfo(link)
-    else
-        return 0, level, link
+    local link = GetEquippedLink(unit, index)
+    if slot then slot.inventoryLink = link or false end
+    return GetUnitItemInfo(link, stats)
+end
+
+local playerScan, inspectScan
+
+local function AddStats(stats, cached)
+    if not stats then return end
+    for key, stat in pairs(cached) do
+        local entry = stats[key]
+        if entry then
+            entry.value = entry.value + stat.value
+        else
+            stats[key] = {value = stat.value, r = stat.r, g = stat.g, b = stat.b}
+        end
+    end
+end
+
+local function GetNativeItemLevel(unit)
+    if unit == "player" then
+        if GetAverageItemLevel then return Readable(select(2, GetAverageItemLevel())) end
+    elseif C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel then
+        return Readable(C_PaperDollInfo.GetInspectItemLevel(unit))
     end
 end
 
 --獲取UNIT的裝備等級
 --@return unknownCount, 平均装等, 装等总和, 最大武器等级, 是否神器, 最大装等
 function lib:GetUnitItemLevel(unit, stats)
+    if not Readable(UnitExists(unit)) then return 16, 0, 0, 0, false, 0 end
+    local guid = UnitGUID and Readable(UnitGUID(unit))
+    local now = GetTime()
+    local scan = unit == "player" and playerScan or (unit ~= "player" and inspectScan)
+    local links, same = {}, guid and scan and scan.guid == guid and now < scan.expires
+    for index = 1, 17 do
+        if index ~= 4 then
+            local link = GetEquippedLink(unit, index)
+            links[index] = link
+            if same and link ~= scan.links[index] then same = false end
+        end
+    end
+    local nativeLevel = (unit == "player" or guid) and GetNativeItemLevel(unit)
+    if same then
+        AddStats(stats, scan.stats)
+        return 0, nativeLevel and nativeLevel > 0 and nativeLevel or scan.average,
+            scan.total, scan.weapon, scan.artifact, scan.maximum
+    end
+
+    local scanStats = {}
     local total, counts, maxlevel = 0, 0, 0
     local _, count, level
     for i = 1, 15 do
         if (i ~= 4) then
-            count, level = self:GetUnitItemInfo(unit, i, stats)
+            count, level = GetUnitItemInfo(links[i], scanStats)
             total = total + level
             counts = counts + count
             maxlevel = max(maxlevel, level)
         end
     end
     local mcount, mlevel, mquality, mslot, ocount, olevel, oquality, oslot
-    mcount, mlevel, _, _, mquality, _, _, _, _, _, mslot = self:GetUnitItemInfo(unit, 16, stats)
-    ocount, olevel, _, _, oquality, _, _, _, _, _, oslot = self:GetUnitItemInfo(unit, 17, stats)
+    mcount, mlevel, _, _, mquality, _, _, _, _, _, mslot = GetUnitItemInfo(links[16], scanStats)
+    ocount, olevel, _, _, oquality, _, _, _, _, _, oslot = GetUnitItemInfo(links[17], scanStats)
     counts = counts + mcount + ocount
     if (mquality == 6 or oquality == 6) then
         total = total + max(mlevel, olevel) * 2
@@ -201,7 +256,19 @@ function lib:GetUnitItemLevel(unit, stats)
         total = total + mlevel + olevel
     end
     maxlevel = max(maxlevel, mlevel, olevel)
-    return counts, total/max(16-counts,1), total, max(mlevel,olevel), (mquality == 6 or oquality == 6), maxlevel
+    local average, weapon = total / max(16 - counts, 1), max(mlevel, olevel)
+    local artifact = mquality == 6 or oquality == 6
+    if guid and counts == 0 then
+        scan = {guid = guid, expires = now + 1, links = links, stats = scanStats,
+            average = average, total = total, weapon = weapon, artifact = artifact, maximum = maxlevel}
+        if unit == "player" then playerScan = scan else inspectScan = scan end
+    elseif unit == "player" then
+        playerScan = nil
+    else
+        inspectScan = nil
+    end
+    AddStats(stats, scanStats)
+    return counts, nativeLevel and nativeLevel > 0 and nativeLevel or average, total, weapon, artifact, maxlevel
 end
 
 --獲取任务物品實際link（12.x API only，無Tooltip）

@@ -34,26 +34,27 @@ function C.ClassIcon(unit)
     if C.Safe(classFile) and classFile and CLASS_ICON_TCOORDS then return CLASS_ICON_TCOORDS[classFile] end
 end
 
-function C.Item(itemID, request)
+function C.Item(itemID)
     if not C.Number(itemID) or itemID <= 0 then return end
-    local name, link, _, _, _, _, _, _, _, icon = C_Item.GetItemInfo(itemID)
-    if not name and request and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
-    return name, link, icon
+    local name, link, quality, _, _, _, _, _, _, icon = C_Item.GetItemInfo(itemID)
+    if not C.Safe(name) then name = nil end
+    if not C.Safe(link) then link = nil end
+    if not C.Safe(icon) then icon = nil end
+    return name, link, icon, C.Number(quality)
 end
 
-function C.ItemQuality(itemID)
-    if not C.Number(itemID) or itemID <= 0 then return end
-    local _, _, quality = C_Item.GetItemInfo(itemID)
-    return C.Number(quality)
-end
-
-function C.CraftedQuality(itemID)
+function C.CraftedQuality(itemID, link)
     if not C.Number(itemID) or itemID <= 0 then return end
     local api = C_TradeSkillUI
     if not (api and api.GetItemCraftedQualityByItemInfo) then return end
-    local _, link = C.Item(itemID)
+    if link == nil then
+        local _
+        _, link = C.Item(itemID)
+    end
     local quality
-    if link then quality = C.Number(api.GetItemCraftedQualityByItemInfo(link)) end
+    if C.Safe(link) and type(link) == "string" then
+        quality = C.Number(api.GetItemCraftedQualityByItemInfo(link))
+    end
     if not quality then quality = C.Number(api.GetItemCraftedQualityByItemInfo(itemID)) end
     if quality and quality >= 1 and quality <= 5 then return quality end
 end
@@ -63,10 +64,9 @@ local function atlasName(value)
     return value
 end
 
-function C.CraftedQualityAtlas(itemID)
+function C.CraftedQualityAtlas(itemID, link)
     local api = C_TradeSkillUI
     if not api then return end
-    local _, link = C.Item(itemID)
     if api.GetItemCraftedQualityInfo then
         local info = api.GetItemCraftedQualityInfo(link or itemID)
         if info then
@@ -76,7 +76,7 @@ function C.CraftedQualityAtlas(itemID)
             if large then return large end
         end
     end
-    local quality = C.CraftedQuality(itemID)
+    local quality = C.CraftedQuality(itemID, link or itemID)
     if quality then return "Professions-ChatIcon-Quality-Tier" .. quality end
 end
 
@@ -195,7 +195,6 @@ end
 local traitCache
 function C.InvalidateTraitSelection()
     traitCache = nil
-    omniumSystemID = nil
 end
 
 function C.TraitSelection(wantedSpells)
@@ -207,6 +206,7 @@ function C.TraitSelection(wantedSpells)
     local wanted = {}
     for id in pairs(wantedSpells or {}) do wanted[#wanted+1] = id end
     table.sort(wanted)
+    if #wanted == 0 then return end
     local cacheKey = table.concat(wanted, ":")
     if traitCache and traitCache.key == cacheKey then return traitCache.value end
     local function remember(value)
@@ -243,8 +243,9 @@ function C.TraitSelection(wantedSpells)
         end
         return selected, systemHit
     end
-    if omniumSystemID then
-        local configID = traits.GetConfigIDBySystemID(omniumSystemID)
+    local previousSystem = omniumSystemID
+    if previousSystem then
+        local configID = C.Number(traits.GetConfigIDBySystemID(previousSystem))
         if configID then
             local selected, hit = collect(configID)
             if hit then return remember(selected) end
@@ -252,7 +253,7 @@ function C.TraitSelection(wantedSpells)
         omniumSystemID = nil
     end
     for systemID = 1, 100 do
-        local configID = traits.GetConfigIDBySystemID(systemID)
+        local configID = systemID ~= previousSystem and C.Number(traits.GetConfigIDBySystemID(systemID))
         if configID then
             local selected, hit = collect(configID)
             if hit then
