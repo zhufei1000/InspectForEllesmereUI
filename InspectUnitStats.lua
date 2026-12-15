@@ -228,7 +228,7 @@ hooksecurefunc("ShowInspectItemListFrame", function(unit, parent, itemLevel, max
     if not frame or not parent:IsShown() or not frame:IsShown() or frame.unit ~= unit
         or (frame.IsVisible and not frame:IsVisible()) then return end
     if (unit == "player") then return end
-    if (InspectForEllesmereUIDB and not InspectForEllesmereUIDB.ShowItemStats) then
+    if (QFXGearBriefDB and not QFXGearBriefDB.ShowItemStats) then
         if (frame.statsFrame) then frame.statsFrame:Hide() end
         return
     end

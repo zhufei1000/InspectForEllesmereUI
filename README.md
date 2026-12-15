@@ -1,66 +1,141 @@
-# Inspect for EllesmereUI
+# QFX GearBrief
 
-魔兽世界正式服装备观察插件，支持装等、宝石、附魔、耐久度、属性统计和按专精提供的装备推荐，可使用 EllesmereUI 样式。
+**看一眼装备，找到下一件提升。** 面向《魔兽世界》正式服的装备助手：检视装等、宝石、附魔、升级与套装，按专精对照大秘境与团本参考装备，并在背包中用绿色箭头标出值得进一步比较的物品。可独立使用，也可选配 EllesmereUI 样式和背包图标。
 
-A World of Warcraft Retail equipment inspection addon with item levels, gems, enchants, durability, statistics and specialization-based recommendations. EllesmereUI styling is optional.
+**See your gear. Find your next upgrade.** A World of Warcraft Retail gear assistant for inspecting item level, gems, enchants, upgrades, sets and stats, comparing per-specialization Mythic+ and raid references, and spotting bag upgrades with green arrows. Standalone, with optional EllesmereUI styling and bag overlays.
+
+当前版本 / Current version：`v2.3.62`。正式服接口 / Retail interfaces：`120100`, `120007`, `120105`, `120107`。
+
+## 功能概览 / Features
+
+### 装备检视与观察
+
+- 角色面板与观察面板显示自己的或可观察玩家的装等总览、逐部位装备列表、宝石图标与附魔信息、耐久度。
+- 升级信息包括升级轨道与等级、制造品质标记和晋升毒液铸造标记；支持套装摘要，以及可选的装备属性统计与完整物品提示。
+- 推荐标记：**绿色 BIS / TOP1–TOP3**，**灰色 N/R**。附魔星号：绿色表示符合推荐，红色表示缺失或附魔不同，黄色表示暂时无法判断。
+- 侧栏升级信息前缀中，晋升毒液铸造装备（包括符合条件的制造装备）以亮绿色标注；普通升级信息使用升级信息前缀颜色。
+- 推荐视图按当前专精切换 **大秘境 / 团本**，显示 BIS、TOP1–TOP3、N/R、物品掉落来源，以及数据可用时的参考宝石、附魔、消耗品与装饰。
+- 打开观察面板后点击 **推荐装备** 可显示或收起推荐视图。
+
+### 背包提升识别
+
+在暴雪默认背包、EllesmereUI 背包与 Baganator 中，对值得检查的背包物品显示 **绿色箭头**，并在物品提示中增加 **“装备提升” / “Gear upgrade”** 一行。判断会结合：
+
+- 当前专精、已装备组合和所选的大秘境或团本参考；
+- 在可读取时，物品在当前升级轨道上可达到的最高装等，以及可用时的制造品质；
+- 当前专精随包附带的暴击、急速、精通、全能参考副属性分布；
+- 可装备部位与类型、武器组合、套装阈值和唯一装备限制。
+
+`threshold N`（`N` 为 0–100）只控制 **加权副属性比较的容差**；参考排名、物品等级、升级轨道、套装与唯一装备等检查按各自规则判断。提升标记是辅助判断工具，不是 DPS 模拟，也不保证战利品收益。
+
+### 属性目标、并列标注与结果口径
+
+- 可在面板中为副属性设置 **自定义目标**，用达成条追踪当前评级与目标的差距。自定义目标 **只用于追踪**，不参与推荐权重或背包提升评分。
+- 点击相邻两项属性之间的分隔线，可将它们标为 **并列（≈）**。该标记 **只影响显示**，不改变参考顺序、属性权重或提升评分。
+- 推荐是按专精整理的参考搭配，不是硬性规则；可选内容会随专精、赛季与内容类型变化，面板在可用时显示参考更新时间。
+- 随包数据是按专精整理的参考推荐，不等同于模拟器结果、实时榜单或官方验证；需要角色级优化时，可结合常用模拟工具判断。
 
 ## 安装 / Installation
 
-从 [Releases](https://github.com/zhufei1000/InspectForEllesmereUI/releases/latest) 下载 InspectForEllesmereUI_版本号.zip，将其中的 InspectForEllesmereUI 文件夹解压到 World of Warcraft/_retail_/Interface/AddOns/，然后重新启动游戏。推荐数据库已包含在 GearData 中。
+1. 从 [Releases](https://github.com/zhufei1000/InspectForEllesmereUI/releases) 下载 `QFXGearBrief_<version>.zip`（当前版本对应 `QFXGearBrief_2.3.62.zip`）。
+2. 将压缩包中的 `QFXGearBrief` 文件夹解压到 `World of Warcraft/_retail_/Interface/AddOns/`。
+3. 如果之前安装过旧名称版本，请先移除旧的 `InspectForEllesmereUI` 文件夹，避免新旧两份插件同时加载；角色存档中的旧 SavedVariables 会保留用于迁移。
+4. 重新启动游戏，或在已有客户端中先退出到角色选择界面再重新进入；游戏内可输入 `/reload` 重载界面。
 
-Download the addon ZIP from Releases, extract its InspectForEllesmereUI folder into _retail_/Interface/AddOns/, and restart the game. The recommendation database is bundled; EllesmereUI is optional.
+下载包含运行所需的库、语言、纹理、内置推荐数据库 `GearData` 与 [LICENSE](LICENSE)。EllesmereUI、EllesmereUI 背包、Baganator 与 QFX 插件管理中心均为可选搭配，不是安装依赖。
 
-- 设置命令 / Settings: `/ifeui` 或 `/inspectforellesmereui`
-- 正式服接口 / Retail interfaces: `120100`, `120007`, `120105`, `120107`
-- 存档变量 / SavedVariables: `InspectForEllesmereUIDB`, `InspectForEllesmereUICharacterDB`
-- 侧栏标记：绿色 BIS / TOP1–TOP3，灰色 N/R；附魔星号绿色表示符合推荐、红色表示缺失或不同、黄色表示无法判断。
-- 侧栏的装备升级前缀以亮绿色标记使用晋升毒液石升级的装备，包括符合条件的制造装备。
-- 鼠标提示中的职业专精功能已移除。
+### 命令与设置
+
+| 命令 | 作用 |
+| --- | --- |
+| `/gearbrief`、`/qfxgearbrief` | 打开 QFX GearBrief 设置；安装并识别 QFX 插件管理中心时打开对应管理页 |
+| `/gearbrief threshold N`、`/qfxgearbrief threshold N` | 设置加权副属性比较容差（0–100） |
+| `/ifeui`、`/inspectforellesmereui` | 兼容旧命令，与上面使用同一处理逻辑，同样支持 `threshold N` |
+
+不带参数时会优先尝试打开 QFX 插件管理中心的新键 `QFXGearBrief`；旧版管理中心或旧适配只识别旧键时回退到 `InspectForEllesmereUI`，仍不可用则打开游戏原生设置页。公开桥接表为 `_G.QFXGearBriefManagerAPI`，并保留 `_G.InspectForEllesmereUIManagerAPI` 兼容别名；`QFXAddonManagerAPI` 名称保持不变。
+
+### 存档与旧版迁移
+
+- 当前规范 SavedVariables：`QFXGearBriefDB`（账号级设置）与 `QFXGearBriefCharacterDB`（角色级偏好、属性目标、并列标注、推荐模式与容差）。
+- 旧变量：`InspectForEllesmereUIDB` 与 `InspectForEllesmereUICharacterDB`。TOC 同时声明新旧变量，以便游戏读取迁移来源并保留回滚空间。
+- 首次加载时，以新表为准，按顶层键将旧表中 **新表缺失** 的值单向复制到新表；新表已有值不会被覆盖。没有旧数据时，新表在变量加载或首次写入时建立。
+- 插件不会修改旧表，也不会把新表反向同步到旧表。旧表作为只读迁移来源保留；删除旧表或回滚到旧版前，请先备份 `WTF` 下的 SavedVariables。详细映射见 [品牌迁移说明](docs/REBRAND_QFX_GEARBRIEF.md)。
 
 ## 本地化 / Localization
 
-插件文字支持英文、简体中文、繁体中文；俄语设置提供部分翻译，其他语言回退英文。物品名称按 ID 从游戏客户端获取，装备排名和附魔判断不依赖翻译。自动测试覆盖 11 种客户端语言及原生/EUI 两种样式。[详细检查报告](docs/LOCALIZATION_AUDIT.md)。
+插件文字支持英文、简体中文、繁体中文；俄语设置提供部分翻译，其余语言回退英文。物品名称按 ID 从游戏客户端获取，装备排名与附魔匹配不依赖翻译。自动测试覆盖 11 种客户端语言以及原生/EUI 两种样式。现有统计与检查记录见 [本地化审计](docs/LOCALIZATION_AUDIT.md)。
 
 ## 开发与检查 / Development
+
+在仓库根目录执行：
 
 ```sh
 python -m pip install -r tests/requirements.txt
 python tests/run_recommendation_tests.py --lazy-dir GearData --real-data --aggregate
 python tools/package_recommendations.py
-python tools/verify_packages.py dist/*.zip
+python tools/verify_packages.py dist/QFXGearBrief_2.3.62.zip
 ```
 
-打包脚本从 InspectForEllesmereUI.toc 读取版本，仅包含插件运行文件、库、语言、纹理、GearData 和许可证。测试、文档、备份及本地信息采集器均不进入安装包。
+- `run_recommendation_tests.py` 使用 Lua 5.1 运行时检查全部 Lua 文件语法，并运行旧存档迁移、真实推荐数据、11 种客户端语言、原生/EllesmereUI 样式、背包提升、属性目标与并列显示、设置入口等回归。测试使用模拟客户端 API，不能替代真实客户端检查。
+- `tools/package_recommendations.py` 从 `QFXGearBrief.toc` 读取版本，生成 `dist/QFXGearBrief_<version>.zip`。压缩包根目录为 `QFXGearBrief/`，只包含运行用 Lua/TOC、`libs/`、`locales/`、`texture/`、`GearData/` 与 `LICENSE`；测试、文档、备份和本地数据工具不进入安装包。
+- `tools/verify_packages.py` 校验压缩包只有一个 `QFXGearBrief` 根、根目录 TOC、TOC/XML 引用闭合，并检查发布包不含 Markdown、JSON、Python、备份或日志等文件。
+- 具体打包口径可加 `--tag v2.3.62`：`python tools/package_recommendations.py --tag v2.3.62`，标签必须与 TOC 版本一致。
 
-## 自动发布 / Releases
+### 本地离线数据工具与数据包
 
-main 的提交与 Pull Request 会自动检查 Lua、推荐数据和安装包。发布时修改 TOC 中的三段版本号，提交并推送，然后创建同版本标签：
+`tools/local_data/` 是仅本地维护使用的离线工具，整个目录由 `.gitignore` 排除，不随插件包或仓库发布。工具不访问网络，只解析本地提供的页面与索引并生成插件数据；没有任何远端抓取或定时刷新入口。
+
+- Windows 图形入口为 `tools\local_data\collector_gui.bat`，等价命令为 `python -X utf8 tools/local_data/collector_gui.py`。窗口标题为「QFXGearBrief 数据工具」，流程为：解析本地页面 → 生成数据 → 校验并打包 → 可选同步到本地游戏目录 `_retail_/Interface/AddOns/QFXGearBrief`（备份到 `archive/collector_client_sync`）→ 可选提交、推送分支与 tag 触发发布。发布相关勾选项默认关闭；正式发布前检查 `git status`。默认日志写入 `tools/local_data/out/logs/collector_<YYYYMMDD_HHMMSS_ffffff>.log`。
+- 本地输入：`tools/local_data/in/auto/*.html`；元数据索引为 `tools/local_data/page_index.json`，仅含 `file / specID / className / specName / mode / category` 六个字段，不含链接；可选清单 `tools/local_data/in/auto/pages_manifest.json` 提供各页面的保留时间 `retainedAt`。构建参考表位于 `tools/local_data/reference/`，缺失时 `itemSources` 为空并给出警告。
+- 离线构建入口：`python -X utf8 tools/local_data/ci_build.py --min-pages 300 --report build-report.json`。它解析 `tools/local_data/in/auto/`，把结果构建到 `tools/local_data/out/lazy/GearData/`，与仓库 `GearData/` 比较后部署；`--check-only` 只构建比较、不改目标目录；`--force-deploy`、`--allow-remove` 可按需控制部署。脚本不修改版本、不打标签、不直接发布；页面不足或数据缺失会停止。
+- 分步命令（仓库根目录）：
 
 ```sh
-git add -A
-git commit -m "Release v2.3.1"
-git push origin main
-git tag v2.3.1
-git push origin v2.3.1
+python -X utf8 tools/local_data/parse_pages.py
+python -X utf8 tools/local_data/build_data.py --lazy
+python -X utf8 tools/local_data/build_data.py --single --install <AddOnsDir>
+python -X utf8 tools/local_data/build_data.py --version 1.0.0
 ```
 
-请提交全部插件改动（含适配层等新增文件）后再打标签；采集器的"自动提交并发布"同样会提交工作区内的全部改动。
+- 解析输入与输出可用 `--input-dir`、`--output-dir`、`--page-index`、`--manifest` 覆盖；默认解析到 `out/auto/<stem>.intermediate.json` 与 `parse_summary.json`。中间记录和构建报告不记录来源或链接字段。
+- 懒加载构建输出 `tools/local_data/out/lazy/GearData/{core.lua,sources.lua,spec_*.lua}` 与 `toc_lines.txt`；内置数据目录和 TOC 中的 `GearData\...` 引用保持为 `GearData/`。嵌入数据的全局命名空间为 `QFXGearBriefDataNS`。
+- 单文件自包含数据插件为 `QFXGearBriefData`（目录、TOC、Lua 文件与全局名一致），默认输出 `tools/local_data/out/single/QFXGearBriefData/`，对外仍提供 `QFXGearData` 与 `QFXConsumableData` 两个数据 provider；`--single` 可用 `--install <AddOnsDir>` 安装。分体数据包输出到 `tools/local_data/out/addons/QFXGearData/`、`QFXConsumableData/` 及各 `QFXGearData_<spec>_<tag>/`、`QFXConsumableData_<spec>_<tag>/`，整包为 `dist/QFXGearBrief_RecommendationData_<version>.zip`。数据包标题不带 internal test 后缀，manifest 为 `internalTest=false`。主插件内置 `GearData/` 时不要求另装分离数据插件。
+- `.gitignore` 排除 `dist/`、`archive/`、`tools/local_data/` 本地工具与输出、本地凭据和历史备份；仓库只保留插件源码、公共测试/打包脚本与 CI 检查/发布流程。发布前不要提交或上传本地数据页面、工具或历史备份。
 
-采集器只重建 GearData，从项目源码打包侧栏、设置和其他运行文件。发布包及本地单文件和分体数据插件的客户端兼容列表均来自主插件的 TOC。采集器打包前与 CI／自动发布共用推荐数据、侧栏显示和设置入口回归检查。侧栏测试覆盖毒液石升级标记、普通升级轨道和制造品质显示。任一检查失败时停止后续打包同步或发布。本地采集器默认将每次会话日志保存在 tools/local_archon/out/logs/，包含失败命令、退出码与异常堆栈。
+## 自动检查与发布 / Checks and Releases
 
-v* 标签会触发 [Release addon](https://github.com/zhufei1000/InspectForEllesmereUI/actions/workflows/release.yml)：校验标签与 TOC 版本一致、运行测试、打包、生成 SHA256 校验文件，然后发布 GitHub Release。失败时可重跑任务，或在 Actions 中手动运行并填写已有标签；已发布版本不会被重复覆盖。发布使用 GitHub 自动提供的 token，无需额外配置个人令牌。
+- 推送到 `main` 或创建 Pull Request 时，`Check addon` 工作流会安装 `tests/requirements.txt`、运行推荐与界面回归、打包并验证 ZIP。
+- 推送 `v*` 标签，或在 Actions 中手动运行 `Release addon` 并指定已有标签，会触发发布流程：校验标签与 `QFXGearBrief.toc` 版本一致 → 运行测试 → 构建并验证 `dist/QFXGearBrief_<version>.zip` → 生成 `dist/SHA256SUMS.txt` → 创建/更新 GitHub Release（标题 `QFX GearBrief <tag>`）。已正式发布的 Release 不会被重复覆盖。
+- 发布新版本示例（仅在明确正式发版并确定版本号后执行）：
+
+```sh
+VERSION=v2.3.62
+git add <changed-files>
+git commit -m "Release ${VERSION}"
+git push origin main
+git tag "${VERSION}"
+git push origin "${VERSION}"
+```
+
+当前品牌迁移工作保持版本 `v2.3.62`，不自动递增版本。若 `v2.3.62` 已存在并已发布，按仓库发布工作流的保护逻辑不会覆盖它；正式对外发布前由维护者按发版约定处理版本与标签，不要强推或移动已有发布标签。
 
 ### CurseForge 自动上传（可选）
 
-1. 在 CurseForge 账号的 [API Tokens](https://legacy.curseforge.com/account/api-tokens) 页面生成上传用 Token；
-2. 在仓库 Settings → Secrets and variables → Actions 添加 secret `CF_API_TOKEN`；
-3. 之后每次发布都会把安装包连同 GitHub Release 说明自动上传到 CurseForge 项目 1735274。未配置该 secret 时自动跳过；同一文件已上传时会跳过，重跑安全。
-4. 可随时在 Actions 手动运行 [Verify CurseForge upload](https://github.com/zhufei1000/InspectForEllesmereUI/actions/workflows/cf-verify.yml) 做 dry-run 检查：验证 Token、游戏版本匹配和重复文件状态，不会上传。
+1. 在 CurseForge 账号的 [API Tokens](https://legacy.curseforge.com/account/api-tokens) 页面生成上传 Token。
+2. 在 GitHub 仓库 Settings → Secrets and variables → Actions 添加 secret `CF_API_TOKEN`。
+3. 配置后，发布流程会把 GitHub Release 说明作为 Markdown changelog，将同版本 ZIP 上传到 CurseForge 项目 `1735274`，游戏版本从 TOC 的 `## Interface` 行解析。未配置 Token 时自动跳过上传；同文件已存在时跳过，重跑不会重复上传。
+4. 可手动运行 [Verify CurseForge upload](https://github.com/zhufei1000/InspectForEllesmereUI/actions/workflows/cf-verify.yml) 做 dry-run：验证 Token、TOC 版本对应 ZIP、游戏版本匹配与重复文件状态，不上传文件。
 
-仓库仅保留插件及公共测试/打包工具。本地信息采集器、采集配置、凭据、开发会话及备份不上传；tools 目录仅允许三个公开打包脚本进入 Git。
+本地也可先做 dry-run（未设置 `CF_API_TOKEN` 时跳过在线版本查询，只打印待上传元数据）：
 
-## License
+```sh
+python tools/upload_curseforge.py --project-id 1735274 --zip dist/QFXGearBrief_2.3.62.zip --tag v2.3.62 --dry-run
+```
 
-[MIT](LICENSE). Based on the original Inspect for EllesmereUI by 星野緣·羅寧 (MIT); also includes code based on TinyInspect and TinyInspect-Remake. See the retained attribution in LICENSE.
+CurseForge 项目标题、简介、详情和品牌素材见 [CurseForge 文案目录](docs/cf_backup/README.md) 与 [品牌素材目录](docs/media/qfx-gearbrief/)。项目现使用新标题与简介，英文版加中文版的合并详情、5 张新图库图与最终版图标；分类为 `Addons` 类，主分类 `Tooltip`、附加分类 `Bags & Inventory`，已移除 `Unit Frames` 与 `Miscellaneous`。新项目地址为 [QFX GearBrief](https://www.curseforge.com/wow/addons/qfx-gearbrief)，旧地址会重定向至此。
 
-基于原作者 星野緣·羅寧 的 Inspect for EllesmereUI(MIT 许可)开发,版权声明已在 LICENSE 中保留注明。
+## 署名与许可 / Attribution and License
+
+[MIT](LICENSE)。由 QFX（群飞轩）维护。基于星野緣·羅寧的原版 Inspect for EllesmereUI（MIT 许可）开发，并包含基于 TinyInspect 与 TinyInspect-Remake 的代码；原始版权与许可声明继续保留在 [LICENSE](LICENSE) 中。
+
+Maintained by QFX (群飞轩). Based on the original Inspect for EllesmereUI by 星野緣·羅寧 (MIT); also includes code based on TinyInspect and TinyInspect-Remake. See the retained attribution in [LICENSE](LICENSE). Not affiliated with or endorsed by Blizzard Entertainment, EllesmereUI or Baganator.

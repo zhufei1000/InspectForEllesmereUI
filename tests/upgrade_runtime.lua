@@ -1,7 +1,7 @@
 -- Retail item-link, stat projection and shared bag/tooltip regression.
 local ns = {RecommendationLocale = {gearUpgrade = "Gear upgrade"}}
 local function load(name)
-    assert(loadfile("Recommendation" .. name .. ".lua"))("InspectForEllesmereUI", ns)
+    assert(loadfile("Recommendation" .. name .. ".lua"))("QFXGearBrief", ns)
 end
 local onEvent
 function CreateFrame()
@@ -530,7 +530,7 @@ assert(ellesmereArrow.shown and ellesmereArrow.anchor == "BOTTOMRIGHT",
 local widgetUpdate, widgetInit, baganatorFilter, lastBaganatorRefresh
 local widgetCount, filterCount = 0, 0
 local filterActive, widgetActive = false, true
-local providerID = "InspectForEllesmereUI"
+local providerID = "QFXGearBrief"
 Baganator = {
     Constants = {RefreshReason = {ItemWidgets = "widgets", Searches = "searches"}},
     API = {

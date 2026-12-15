@@ -175,7 +175,7 @@ end
 
 function R:CreatePanel()
     if self.panel then return self.panel end
-    local panel = CreateFrame("Frame", "InspectForEllesmereUIRecommendationPanel", UIParent, "BackdropTemplate")
+    local panel = CreateFrame("Frame", "QFXGearBriefRecommendationPanel", UIParent, "BackdropTemplate")
     panel:Hide()
     panel:SetSize(560, 640)
     panel:SetClampedToScreen(true)
@@ -445,7 +445,7 @@ function R:CreatePanel()
         end
         R.hiddenStats=nil
     end)
-    table.insert(UISpecialFrames,"InspectForEllesmereUIRecommendationPanel")
+    table.insert(UISpecialFrames,"QFXGearBriefRecommendationPanel")
     return panel
 end
 

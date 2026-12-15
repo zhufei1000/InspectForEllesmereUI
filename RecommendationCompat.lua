@@ -168,7 +168,7 @@ end
 
 local omniumSystemID
 
--- 万奥宝典符文: Archon 数据 spellID -> 游戏 trait 定义 spellID
+-- 万奥宝典符文: 输入 spellID -> 游戏 trait 定义 spellID
 local OMNIUM_TRAIT_MAP = {
     [1287425] = 1279596, -- Void-Touched Orbs
     [1286970] = 1279599, -- Rune of Unleashed Fire

@@ -27,7 +27,7 @@ hooksecurefunc("ShowInspectItemListFrame", function(unit, parent, itemLevel, max
         frame.spectext:SetAlpha(0.5)
         ns.Skin.Font(frame.spectext, "sidebarSmall")
         --EUI 皮膚化會淡出窗口貼圖，皮膚後恢復天賦圖標
-        frame.InspectForEllesmereUIAfterSkin = function()
+        frame.QFXGearBriefAfterSkin = function()
             if (frame.specicon) then
                 frame.specicon:SetAlpha(0.4)
             end

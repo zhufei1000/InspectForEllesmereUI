@@ -165,7 +165,7 @@ C_TradeSkillUI={GetItemCraftedQualityInfo=function(link)
     local quality=equipment[idOf(link)].crafted
     if quality then return {quality=quality,iconChat="Professions-ChatIcon-Quality-Tier"..quality} end
 end}
-InspectForEllesmereUIDB={ShowGemAndEnchant=true, ShowUpgradeInfo=true, ShowPluginGreenState=greenState}
+QFXGearBriefDB={ShowGemAndEnchant=true, ShowUpgradeInfo=true, ShowPluginGreenState=greenState}
 assert(loadfile("libs/LibStub.lua"))()
 assert(loadfile("libs/LibEvent.lua"))()
 assert(loadfile("libs/LibSchedule.lua"))()
@@ -196,16 +196,16 @@ if useSkin then
     }}
 end
 for _,lang in ipairs({"enUS","zhTW","zhCN","ruRU"}) do
-    assert(loadfile("locales/"..lang..".lua"))("InspectForEllesmereUI",ns)
+    assert(loadfile("locales/"..lang..".lua"))("QFXGearBrief",ns)
 end
-assert(loadfile("EllesmereSkin.lua"))("InspectForEllesmereUI",ns)
-assert(loadfile("InspectUnit.lua"))("InspectForEllesmereUI",ns)
-assert(loadfile("InspectUnitGemAndEnchant.lua"))("InspectForEllesmereUI",ns)
-assert(loadfile("PluginGreenState.lua"))("InspectForEllesmereUI",ns)
+assert(loadfile("EllesmereSkin.lua"))("QFXGearBrief",ns)
+assert(loadfile("InspectUnit.lua"))("QFXGearBrief",ns)
+assert(loadfile("InspectUnitGemAndEnchant.lua"))("QFXGearBrief",ns)
+assert(loadfile("PluginGreenState.lua"))("QFXGearBrief",ns)
 C_SpecializationInfo={GetSpecialization=function() return 1 end,GetSpecializationInfo=function() return 71,"Arms",nil,123 end,
     GetInspectSpecialization=function() return 72 end}
 function GetSpecializationInfoByID() return 72,"Fury",nil,123 end
-for _,module in ipairs({"Locale","Compat","Core","Gear"}) do assert(loadfile("Recommendation"..module..".lua"))("InspectForEllesmereUI",ns) end
+for _,module in ipairs({"Locale","Compat","Core","Gear"}) do assert(loadfile("Recommendation"..module..".lua"))("QFXGearBrief",ns) end
 local recommendations=ns.Recommendations
 local function tick(delta)
     clock=clock+delta
@@ -357,7 +357,7 @@ inventory.player[16] = upgradeLink(102, {13852,900})
 ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.item2.itemString.text:find("|cff69e888["..ns.L.VenomforgedEquipment.."]|r",1,true),"Missing track uses the localized Venomforged label")
 assert(panel.item15.itemString.text:find("|cff69e888["..ns.L.CraftedEquipment.." |A:Professions-ChatIcon-Quality-Tier2:",1,true),"Venomforged crafted quality stays visible in green")
-InspectForEllesmereUIDB.ShowUpgradeInfo=false
+QFXGearBriefDB.ShowUpgradeInfo=false
 panel=ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.item15.itemString.text==inventory.player[16],"Disabled prefix setting remains respected")
 inventory.player[2] = itemLink(106)
@@ -411,11 +411,11 @@ recommendations.frames[panel]=true
 recommendations.frames[other]=true
 if locale:sub(1, 2) == "zh" then
     local prefixKey = "ITEM_MOD_HASTE_RATING_SHORT"
-    InspectForEllesmereUIDB.ShowPluginGreenState = not greenState
+    QFXGearBriefDB.ShowPluginGreenState = not greenState
     event:trigger("INSPECT_GREEN_STATE_CHANGED")
     assert(panel.item1.label:IsShown() == not not greenState, "Switching the setting repaints the existing label")
     assert(panel.item1[prefixKey]:IsShown() ~= not not greenState, "Switching the setting repaints the existing prefixes")
-    InspectForEllesmereUIDB.ShowPluginGreenState = greenState
+    QFXGearBriefDB.ShowPluginGreenState = greenState
     event:trigger("INSPECT_GREEN_STATE_CHANGED")
     assert(panel.item1.label:IsShown() ~= not not greenState, "Restoring the setting restores the selected label mode")
 end
@@ -466,7 +466,7 @@ local old=panel.xicon1 and panel.xicon1.itemLink
 event:event("SOCKET_INFO_UPDATE")
 assert(not HasTask(panel.gemTaskKey),"No socket task starts in combat")
 combat=false
-InspectForEllesmereUIDB.ShowGemAndEnchant=false
+QFXGearBriefDB.ShowGemAndEnchant=false
 ShowInspectItemListFrame("player",parent,321,321)
 assert(not panel.xicon1:IsShown(),"Disabled socket setting clears gems")
 assert(not enchantPanel:IsShown(),"Disabled gem/enchant setting clears enchant labels")

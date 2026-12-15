@@ -81,7 +81,7 @@ end
 
 local function BuildInspectItemText(link, name)
     if (issecretvalue and issecretvalue(link)) then return name or "" end
-    if (not link or not InspectForEllesmereUIDB or not InspectForEllesmereUIDB.ShowUpgradeInfo) then
+    if (not link or not QFXGearBriefDB or not QFXGearBriefDB.ShowUpgradeInfo) then
         return link or name or ""
     end
 
@@ -363,7 +363,7 @@ function ShowInspectItemListFrame(unit, parent, ilevel, maxLevel)
     local frame = GetInspectItemListFrame(parent)
     --同目标重复构建时宽度只增不减：徽章/名称/宝石分批到达，重算会忽宽忽窄
     local guid = UnitGUID and Readable(UnitGUID(unit))
-    local green = GetLocale():sub(1, 2) == "zh" and InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowPluginGreenState
+    local green = GetLocale():sub(1, 2) == "zh" and QFXGearBriefDB and QFXGearBriefDB.ShowPluginGreenState
     local sameView = frame:IsShown() and guid ~= nil and frame.guid == guid and frame.green == green
     frame.guid, frame.green = guid, green
     local class = select(2, UnitClass(unit))
@@ -411,7 +411,7 @@ function ShowInspectItemListFrame(unit, parent, ilevel, maxLevel)
         if (level > 0) then
             itemframe.levelString:SetText(format("%d", floor(level)))
             local text
-            if InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowUpgradeInfo and link then
+            if QFXGearBriefDB and QFXGearBriefDB.ShowUpgradeInfo and link then
                 text = entry.upgradeText
                 if not text then
                     local resolved
@@ -449,7 +449,7 @@ function ShowInspectItemListFrame(unit, parent, ilevel, maxLevel)
         end
         LibEvent:trigger("INSPECT_ITEMFRAME_UPDATED", itemframe)
     end
-    if (InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowInspectItemSetSummary) then
+    if (QFXGearBriefDB and QFXGearBriefDB.ShowInspectItemSetSummary) then
         local setName, equippedCount, maxPieces = GetUnitItemSetSummary(frame.slotCache)
         if (setName and equippedCount and maxPieces and maxPieces > 0) then
             frame.setSummary:SetText(format("%s (%d/%d)", setName, equippedCount, maxPieces))
@@ -588,7 +588,7 @@ end)
 
 --@see InspectCore.lua 
 LibEvent:attachTrigger("UNIT_INSPECT_READY, UNIT_REINSPECT_READY", function(self, data)
-    if (InspectForEllesmereUIDB and not InspectForEllesmereUIDB.ShowInspectItemSheet) then return end
+    if (QFXGearBriefDB and not QFXGearBriefDB.ShowInspectItemSheet) then return end
     local guid = InspectFrame and InspectFrame.unit and Readable(UnitGUID(InspectFrame.unit))
     if guid and guid == data.guid then
         local frame = ShowInspectItemListFrame(InspectFrame.unit, InspectFrame, data.ilevel, data.maxLevel)
@@ -610,7 +610,7 @@ LibEvent:attachTrigger("INSPECT_FRAME_SHOWN", function(self, frame, parent, ilev
             edgeSize = 16,
             insets   = {left = 4, right = 4, top = 4, bottom = 4}
           }
-    if (InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowInspectAngularBorder) then
+    if (QFXGearBriefDB and QFXGearBriefDB.ShowInspectAngularBorder) then
         backdrop.edgeSize = 1
         backdrop.edgeFile = "Interface\\Buttons\\WHITE8X8"
         backdrop.insets.top = 1
@@ -634,7 +634,7 @@ end)
 --高亮橙裝和武器
 LibEvent:attachTrigger("INSPECT_ITEMFRAME_UPDATED", function(self, itemframe)
     local r, g, b = 0, 0.9, 0.9
-    if (InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowInspectColoredLabel) then
+    if (QFXGearBriefDB and QFXGearBriefDB.ShowInspectColoredLabel) then
         if (itemframe.quality and itemframe.quality > 4) then
             r, g, b = GetItemQualityColorAPI(itemframe.quality)
         elseif (itemframe.name and not itemframe.link) then
@@ -651,7 +651,7 @@ end)
 --自己裝備列表
 LibEvent:attachTrigger("INSPECT_FRAME_COMPARE", function(self, frame)
     if (not frame) then return end
-    if (InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowOwnFrameWhenInspecting) then
+    if (QFXGearBriefDB and QFXGearBriefDB.ShowOwnFrameWhenInspecting) then
         local _, ilevel, _, _, _, maxLevel = LibItemInfo:GetUnitItemLevel("player")
         local playerFrame = ShowInspectItemListFrame("player", frame, ilevel, maxLevel)
         if (frame.statsFrame) then
@@ -671,13 +671,13 @@ end)
 ----------------
 
 PaperDollFrame:HookScript("OnShow", function(self)
-    if (InspectForEllesmereUIDB and not InspectForEllesmereUIDB.ShowCharacterItemSheet) then return end
+    if (QFXGearBriefDB and not QFXGearBriefDB.ShowCharacterItemSheet) then return end
     local _, ilevel, _, _, _, maxLevel = LibItemInfo:GetUnitItemLevel("player")
     ShowInspectItemListFrame("player", self, ilevel, maxLevel)
 end)
 
 LibEvent:attachEvent("PLAYER_EQUIPMENT_CHANGED", function(self)
-    if (CharacterFrame:IsShown() and InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowCharacterItemSheet) then
+    if (CharacterFrame:IsShown() and QFXGearBriefDB and QFXGearBriefDB.ShowCharacterItemSheet) then
         local _, ilevel, _, _, _, maxLevel = LibItemInfo:GetUnitItemLevel("player")
         ShowInspectItemListFrame("player", PaperDollFrame, ilevel, maxLevel)
     end

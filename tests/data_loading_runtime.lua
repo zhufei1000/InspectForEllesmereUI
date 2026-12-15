@@ -9,12 +9,12 @@ for _, providers in ipairs({{"QFXGearData"}, {"QFXConsumableData"}, {"QFXGearDat
         _G[name] = api
     end
     local ns = {}
-    assert(loadfile("GearData/core.lua"))("InspectForEllesmereUI",ns)
+    assert(loadfile("GearData/core.lua"))("QFXGearBrief",ns)
     assert(ns.RecommendationData and not ns.RecommendationData.Load,
         "split providers leave a safe registration namespace and disable embedded loading")
-    assert(loadfile("GearData/sources.lua"))("InspectForEllesmereUI",ns)
+    assert(loadfile("GearData/sources.lua"))("QFXGearBrief",ns)
     for _, path in ipairs(TEST_DATA_MODULES) do
-        assert(loadfile(path))("InspectForEllesmereUI",ns)
+        assert(loadfile(path))("QFXGearBrief",ns)
     end
     for name, api in pairs(originals) do
         assert(_G[name]==api and api.data.sentinel and not api.__gearSingle,

@@ -8,11 +8,12 @@ local statKey = {}
 for _, key in ipairs(R.statKeys) do statKey[key] = true end
 
 local function GetCharacterDB(create)
-    local db = InspectForEllesmereUICharacterDB
+    if ns.MigrateLegacyDatabases then ns.MigrateLegacyDatabases() end
+    local db = QFXGearBriefCharacterDB
     if type(db) == "table" then return db end
     if create then
         db = {}
-        InspectForEllesmereUICharacterDB = db
+        QFXGearBriefCharacterDB = db
         return db
     end
 end

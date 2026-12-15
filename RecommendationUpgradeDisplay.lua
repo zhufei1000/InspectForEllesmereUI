@@ -6,8 +6,8 @@ local arrows = setmetatable({}, {__mode = "k"})
 local hookedBags = setmetatable({}, {__mode = "k"})
 local baganatorCorners = setmetatable({}, {__mode = "k"})
 local ellesmereBags, baganatorFilterAPI, baganatorWidgetAPI, refreshTimer
-local pluginID = "InspectForEllesmereUI"
-local pluginLabel = "Inspect for EllesmereUI"
+local pluginID = "QFXGearBrief"
+local pluginLabel = "QFX GearBrief"
 local upgradeArrowAtlas = "bags-greenarrow"
 local arrowWidth, arrowHeight = 19, 21
 

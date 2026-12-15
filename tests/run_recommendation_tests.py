@@ -5,6 +5,20 @@ import os
 import argparse
 
 ROOT=Path(__file__).resolve().parents[1]
+
+# Public identity and compatibility contract for the QFX GearBrief rename.
+toc_text=(ROOT/"QFXGearBrief.toc").read_text(encoding="utf-8-sig")
+assert "## Title: QFX GearBrief" in toc_text
+assert not (ROOT/"InspectForEllesmereUI.toc").exists(), "legacy TOC name must not remain in the package root"
+for variable in ("QFXGearBriefDB", "InspectForEllesmereUIDB", "QFXGearBriefCharacterDB", "InspectForEllesmereUICharacterDB"):
+    assert variable in toc_text, f"missing SavedVariables declaration: {variable}"
+options_text=(ROOT/"Options.lua").read_text(encoding="utf-8-sig")
+for command in ('"/gearbrief"', '"/qfxgearbrief"', '"/ifeui"', '"/inspectforellesmereui"'):
+    assert command in options_text, f"missing slash command declaration: {command}"
+manager_text=(ROOT/"ManagerBridge.lua").read_text(encoding="utf-8-sig")
+for symbol in ("QFXGearBriefManagerAPI", "InspectForEllesmereUIManagerAPI", '"QFXGearBrief"', '"InspectForEllesmereUI"'):
+    assert symbol in manager_text, f"missing manager compatibility contract: {symbol}"
+
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--database-dir",type=Path,help="Generated synthetic addon directory for end-to-end loading")
 parser.add_argument("--real-data",action="store_true",help="Validate an internal real-data package, allowing partial coverage")
@@ -23,6 +37,8 @@ for path in paths:
     check=runtime.eval("function(text,name) local f,e=loadstring(text,name); if not f then error(e) end end")
     check(path.read_text(encoding="utf-8-sig"),str(path))
 print("All workspace Lua files parse under Lua 5.1")
+migration_runtime=LuaRuntime(unpack_returned_tuples=True)
+migration_runtime.eval('assert(loadfile("tests/migration_runtime.lua"))')()
 data_runtime=LuaRuntime(unpack_returned_tuples=True)
 data_runtime.globals().TEST_DATA_MODULES=data_runtime.table_from([p.relative_to(ROOT).as_posix() for p in sorted((ROOT/"GearData").glob("spec_*.lua"))])
 data_runtime.eval('assert(loadfile("tests/data_loading_runtime.lua"))')()

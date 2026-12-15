@@ -177,7 +177,7 @@ end
 local function RefreshGems(frame, settled, readLiveLinks)
     if (InCombatLockdown()) then return false end
     HideIcons(frame)
-    if (not InspectForEllesmereUIDB or not InspectForEllesmereUIDB.ShowGemAndEnchant) then return false end
+    if (not QFXGearBriefDB or not QFXGearBriefDB.ShowGemAndEnchant) then return false end
     local width = frame.gemBaseWidth or frame:GetWidth()
     local iconIndex, rowIndex, pending = 0, 1, false
     frame.gemWaitItems = {}

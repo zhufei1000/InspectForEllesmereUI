@@ -100,8 +100,8 @@ function Skin.Shell(frame, opts)
     if (not Skin.S) then return false end
     if (frame.SetBackdrop) then frame:SetBackdrop(nil) end
     Skin.S.Shell(frame, opts)
-    if (type(frame.InspectForEllesmereUIAfterSkin) == "function") then
-        frame.InspectForEllesmereUIAfterSkin()
+    if (type(frame.QFXGearBriefAfterSkin) == "function") then
+        frame.QFXGearBriefAfterSkin()
     end
     return true
 end
@@ -193,7 +193,7 @@ local function ApplyAll()
 end
 
 if (EllesmereUI and EllesmereUI.RegisterSkin) then
-    EllesmereUI.RegisterSkin("Inspect for EllesmereUI", function(S)
+    EllesmereUI.RegisterSkin("QFX GearBrief", function(S)
         Skin.S = S
         ApplyAll()
         if (type(S.OnLooksChanged) == "function") then

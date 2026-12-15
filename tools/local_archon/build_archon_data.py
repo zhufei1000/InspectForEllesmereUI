@@ -427,7 +427,8 @@ def build_gem_tables(ep: dict | None) -> dict | None:
 
 LAZY_CORE_TEMPLATE = """-- InspectForEllesmereUI recommendation data core (generated, do not edit).
 local addon, ns = ...
-ns = ns or _G.InspectForEllesmereUIDataNS or {}
+ns = ns or _G.QFXGearBriefDataNS or _G.InspectForEllesmereUIDataNS or {}
+_G.QFXGearBriefDataNS = ns
 _G.InspectForEllesmereUIDataNS = ns
 
 local RD = {specs = {}, sourcesLoaded = false}
@@ -489,7 +490,7 @@ end
 
 LAZY_SOURCES_TEMPLATE = """-- InspectForEllesmereUI recommendation item sources (generated, do not edit).
 local addon, ns = ...
-ns = ns or _G.InspectForEllesmereUIDataNS
+ns = ns or _G.QFXGearBriefDataNS or _G.InspectForEllesmereUIDataNS
 local RD = ns and ns.RecommendationData
 if not RD then return end
 RD.loadSources = function()
@@ -501,7 +502,7 @@ end
 
 LAZY_SPEC_TEMPLATE = """-- InspectForEllesmereUI recommendation data, specialization {spec} (generated, do not edit).
 local addon, ns = ...
-ns = ns or _G.InspectForEllesmereUIDataNS
+ns = ns or _G.QFXGearBriefDataNS or _G.InspectForEllesmereUIDataNS
 ns.RecommendationData.specs[{spec}] = function()
     local gear = _G.QFXGearData
     local cons = _G.QFXConsumableData
@@ -558,7 +559,7 @@ def build_lazy_files(records: dict, tables: dict | None, version: str,
         "seasonID": SEASON_ID, "seasonSlug": SEASON_SLUG, "patch": PATCH,
         "region": REGION, "windowStart": window_start, "windowEnd": window_end,
         "version": version, "updatedAt": window_end,
-        "schemaVersion": 1, "internalTest": True, "modules": modules,
+        "schemaVersion": 1, "internalTest": False, "modules": modules,
     }
     files = {}
     files["core.lua"] = (LAZY_CORE_TEMPLATE
@@ -847,7 +848,7 @@ def build_single_lua(records: dict, tables: dict | None, version: str,
         "seasonID": SEASON_ID, "seasonSlug": SEASON_SLUG, "patch": PATCH,
         "region": REGION, "windowStart": window_start, "windowEnd": window_end,
         "version": version, "updatedAt": window_end,
-        "schemaVersion": 1, "internalTest": True, "modules": modules,
+        "schemaVersion": 1, "internalTest": False, "modules": modules,
     }
     source_block = ""
     source_count = 0

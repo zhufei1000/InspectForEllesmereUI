@@ -1,19 +1,20 @@
 ## Interface: 120100, 120007, 120105, 120107
-## Title: Inspect for EllesmereUI
-## Version: v2.3.62
-## LastUpdated: 2026-12-14
-## Notes: Item level, gear inspect, gems, enchants, durability and gear recommendations
-## Notes-zhCN: 装等观察、装备检视、宝石附魔、耐久度与装备推荐
-## Notes-zhTW: 裝等觀察、裝備檢視、寶石附魔、耐久度與裝備推薦
+## Title: QFX GearBrief
+## Version: v2.3.63
+## LastUpdated: 2026-12-15
+## Notes: Gear inspection, item level, gems, enchants, durability, stats, per-spec references and bag upgrade finder
+## Notes-zhCN: 装备检视、装等、宝石附魔、耐久、属性、专精参考与背包提升查找
+## Notes-zhTW: 裝備檢視、裝等、寶石附魔、耐久、屬性、專精參考與背包提升查找
 ## Author: 群飞轩 (QFX)
 ## X-License: MIT
-## SavedVariables: InspectForEllesmereUIDB
-## SavedVariablesPerCharacter: InspectForEllesmereUICharacterDB
+## SavedVariables: QFXGearBriefDB, InspectForEllesmereUIDB
+## SavedVariablesPerCharacter: QFXGearBriefCharacterDB, InspectForEllesmereUICharacterDB
 ## OptionalDeps: EllesmereUI, QFXGearData, QFXConsumableData, QFXAddonManager
 
 libs\lib.xml
 
 locales\locales.xml
+Compatibility.lua
 EllesmereSkin.lua
 Options.lua
 

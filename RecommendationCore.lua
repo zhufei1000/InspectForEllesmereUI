@@ -13,7 +13,7 @@ function R:LoadSpecData(specID)
     if type(specID) ~= "number" then return end
     local rd = ns.RecommendationData
     if not rd then
-        local host = _G.InspectForEllesmereUIDataNS
+        local host = _G.QFXGearBriefDataNS
         rd = host and host.RecommendationData
     end
     if rd and rd.Load then rd.Load(specID) end

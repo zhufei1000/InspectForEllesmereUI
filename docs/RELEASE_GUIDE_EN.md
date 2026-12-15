@@ -1,164 +1,156 @@
-# Inspect for EllesmereUI — English Release Guide
+# QFX GearBrief — English Release and CurseForge Guide
+
+Working release reference for the **QFX GearBrief** brand migration, version **v2.3.62**. Ready-to-paste listing copy lives in [docs/cf_backup/README.md](cf_backup/README.md); the full rename and rollback record is in [docs/REBRAND_QFX_GEARBRIEF.md](REBRAND_QFX_GEARBRIEF.md).
 
 ## Project fields
 
 | Field | Value |
 | --- | --- |
-| Project name | Inspect for EllesmereUI |
-| Suggested slug | inspect-for-ellesmereui |
-| Game | World of Warcraft |
-| Edition | Retail |
-| Current addon version | 2.3.0 |
-| File display name | Inspect for EllesmereUI v2.3.0 |
-| Upload file | InspectForEllesmereUI_2.3.0.zip |
-| License | MIT, as declared in the included LICENSE |
+| Project name / display brand | QFX GearBrief |
+| CurseForge title | QFX GearBrief – Gear Inspector, BiS & Upgrade Finder |
+| CurseForge project ID | `1735274` (existing project; keep it for the update stream) |
+| Existing listing | https://www.curseforge.com/wow/addons/qfx-gearbrief — renamed slug; legacy `/wow/addons/inspect-for-ellesmereui` redirects here |
+| Game / edition | World of Warcraft, Retail only |
+| Current addon version | v2.3.62 (brand-migration working version; no automatic version bump) |
+| Addon folder / TOC | `QFXGearBrief` / `QFXGearBrief.toc` |
+| Installable ZIP | `dist/QFXGearBrief_2.3.62.zip` → `QFXGearBrief_<version>.zip` |
+| Release tag / GitHub Release title | `v2.3.62` / `QFX GearBrief v2.3.62` |
+| Declared SavedVariables | `QFXGearBriefDB`, `InspectForEllesmereUIDB` |
+| Declared per-character SavedVariables | `QFXGearBriefCharacterDB`, `InspectForEllesmereUICharacterDB` |
+| License | MIT, as declared in the bundled [LICENSE](../LICENSE) |
 | Required external addons | None |
-| Optional integration | EllesmereUI |
+| Optional integrations | EllesmereUI styling and bags, Baganator bag overlay, QFX Addon Manager |
+| TOC interfaces | `120100`, `120007`, `120105`, `120107` |
 | Source | https://github.com/zhufei1000/InspectForEllesmereUI |
 | Issues | https://github.com/zhufei1000/InspectForEllesmereUI/issues |
 | Downloads | https://github.com/zhufei1000/InspectForEllesmereUI/releases |
 
-Choose the closest available categories for equipment, character information and interface enhancements.
+The GitHub repository name stays unchanged for link stability. Game-version entries on CurseForge should match Retail versions you have tested; do not add PTR or future versions preemptively, and keep Classic/Forever material out of the screenshots and gallery.
+
+### Categories
+
+- Keep **Addons** and **Tooltip**.
+- Add **Bags & Inventory** for bag overlays and bag scanning.
+- Remove **Unit Frames**; QFX GearBrief does not provide unit frames.
+- **Miscellaneous** is optional.
 
 ### Short summary
 
-Compact gear inspection, gems, enchants, and specialization-based recommendations with optional EllesmereUI styling.
+The canonical 235-character English summary is [docs/cf_backup/summary.txt](cf_backup/summary.txt). The Chinese summary is [docs/cf_backup/summary_zh.txt](cf_backup/summary_zh.txt).
 
-## Project description — ready to paste
+### Project description
 
-### Inspect for EllesmereUI
+Use the copy files rather than an old saved description:
 
-Inspect for EllesmereUI brings equipment details and specialization-based recommendations into a compact interface for World of Warcraft Retail.
+- [title.txt](cf_backup/title.txt) — CurseForge project title.
+- [summary.txt](cf_backup/summary.txt) / [summary_zh.txt](cf_backup/summary_zh.txt) — English / Chinese short summaries.
+- [listing_qfx_gearbrief_en.md](cf_backup/listing_qfx_gearbrief_en.md) — complete English long description.
+- [listing_qfx_gearbrief_zh.md](cf_backup/listing_qfx_gearbrief_zh.md) — complete Chinese long description.
+- [listing_qfx_gearbrief_combined.md](cf_backup/listing_qfx_gearbrief_combined.md) — single-page paste for CurseForge: the complete English version first, a horizontal divider, then the complete Chinese version with heading levels lowered for a clear hierarchy.
 
-Review your own gear or another player's equipment, check item levels, gems and enchants, and compare equipped items with the recommendations included in the addon. Optional EllesmereUI styling helps the inspection panels fit your interface.
+The older `cf_description_*`, `cf_summary_*` and `cf_changelog_2359.md` files in that directory are historical pre-rename snapshots. Do not paste them into the updated listing.
 
-### Features
+### Product wording that must stay accurate
 
-- **Compact equipment lists:** View item levels, item names and equipment slots in aligned rows.
-- **Gems and enchants:** Keep gem icons and enchant indicators close to each item name.
-- **Recommendation badges:** Green BIS and TOP1–TOP3 labels identify ranked gear; gray N/R marks items outside the included rankings.
-- **Enchant checks:** Green stars indicate a recommended enchant, red stars indicate a missing or different enchant, and yellow stars indicate that the status cannot be determined.
-- **Specialization-based recommendations:** Browse Mythic+ and raid recommendations, including gear, gems, enchants, embellishments and consumables where data is available.
-- **Equipment details:** Optional upgrade information, crafted-quality indicators, durability, set summaries and inspected equipment statistics.
-- **EllesmereUI integration:** Optional styling for fonts, borders and icons.
-- **Localized item names:** Equipment names come from your game client. Addon text supports English, Simplified Chinese and Traditional Chinese, with partial Russian settings translations and English fallback for other locales.
+- Tie marks (`≈`) are a **display note** for adjacent stats. They do not change reference order, stat weights or upgrade-finder scoring.
+- Custom stat targets are **tracking aids** with a completion bar. They do not retune recommendation data or upgrade scoring.
+- `threshold N` applies to **weighted secondary-stat comparisons**. Reference rankings, item level, upgrade-track, set and unique-equipped checks follow their own rules.
+- Recommendations are bundled **specialization reference picks**, not hard rules, simulations, real-time leaderboards or officially verified rankings. Available picks vary; the panel shows the reference update time when available.
+- Upgrade arrows are a decision aid, not a DPS simulation or a loot guarantee.
+- Do not describe the addon as a gear-rating score tool, label older features as newly added in an old version, call it a simulator or DPS calculator, or promise guaranteed rankings, loot or search positions.
 
-### Recommendations
+## Branding and upgrade notes
 
-The recommendation database is included in the download. Recommendations depend on the available specialization, content type, season and patch data. Rank labels reflect this dataset, and database updates are distributed with addon releases.
+- This migration renames the folder, TOC, ZIP and display brand together, while keeping CurseForge project `1735274` and version `v2.3.62`.
+- Existing users should remove the old `InspectForEllesmereUI` addon folder before starting the game, then install the new `QFXGearBrief` folder. Old SavedVariables remain in `WTF` as migration sources and must not be deleted during an upgrade.
+- New tables `QFXGearBriefDB` and `QFXGearBriefCharacterDB` are authoritative. On first load, top-level keys missing from the new table are copied one way from the legacy table; existing new values win. Legacy tables remain declared, untouched by the addon and never receive reverse synchronization.
+- `/gearbrief` and `/qfxgearbrief` are canonical; `/ifeui` and `/inspectforellesmereui` remain aliases to the same handler. All four support `threshold N`.
+- The manager bridge tries key `QFXGearBrief` first and falls back to `InspectForEllesmereUI`. `_G.QFXGearBriefManagerAPI` is canonical; `_G.InspectForEllesmereUIManagerAPI` is kept as an alias.
+- The bag overlay registers label `QFX GearBrief` and pluginID `QFXGearBrief`.
 
-No separate data addon or external collection application is required. For character-specific optimization, combine these recommendations with your usual simulation tools.
+## Pre-release verification
 
-### Installation
+Run from the repository root:
 
-1. Download the addon ZIP.
-2. Extract the **InspectForEllesmereUI** folder into:
+```sh
+python -m pip install -r tests/requirements.txt
+python tests/run_recommendation_tests.py --lazy-dir GearData --real-data --aggregate
+python tools/package_recommendations.py --tag v2.3.62
+python tools/verify_packages.py dist/QFXGearBrief_2.3.62.zip
+```
 
-   `World of Warcraft/_retail_/Interface/AddOns/`
+Confirm that the package verifier reports one `QFXGearBrief` addon root, TOC/XML closure and a clean payload. Inspect the archive listing and confirm:
 
-3. Restart World of Warcraft and enable **Inspect for EllesmereUI** in the AddOns list.
-4. Open your character window or inspect another player.
+- top-level folder is `QFXGearBrief/` with `QFXGearBrief.toc`;
+- TOC title is `QFX GearBrief`, version is `v2.3.62`, and both new and legacy SavedVariables are declared;
+- `Compatibility.lua`, `GearData/`, `locales/`, `libs/`, `texture/` and `LICENSE` are included; tests, docs, tools, backups and changelogs are absent;
+- `GearData/core.lua` has `internalTest=false`; do not describe the dataset as simulated, real-time or officially verified.
 
-For manual installation, the TOC must be located at:
+Automated tests use mocked client APIs. Before a stable public release, complete a real-client installation check:
 
-`Interface/AddOns/InspectForEllesmereUI/InspectForEllesmereUI.toc`
+1. Fresh install: character and inspect panels, BIS/TOP1–TOP3/N/R labels, enchant star colors, upgrade tracks, Ascendant Venomforged markers, crafted quality, sets, durability, stats and tooltips.
+2. Upgrade install: settings, recommendation mode, tolerance, custom stat targets and tie marks transfer from the legacy tables to the new tables; existing new values win; old tables stay unchanged.
+3. Commands: all four slash commands open settings or the available manager page; `threshold N` validates 0–100 on all four; invalid values print usage without corrupting saved data.
+4. Recommendations: Mythic+ and raid switching, spec changes, usage/source tooltips, missing/unavailable data states, reference gems/enchants/consumables/embellishments.
+5. Bag upgrades: default bags, EllesmereUI Bags and Baganator; green arrows and the “Gear upgrade” tooltip line; tolerance only affects weighted secondary-stat comparisons.
+6. Settings and layout: English, Simplified Chinese and Traditional Chinese at normal and high UI scale; partial Russian settings fall back to English; both native and EllesmereUI styles; optional QFX Addon Manager entry.
+7. Save/reload in and out of combat, then check that no Lua error appears and the new SavedVariables contain the expected values.
 
-### Settings
+Maintainer note on data provenance: the generator now writes `internalTest=false`, but the bundled gear manifest and upgrade-track metadata still have separate patch/provenance fields. Review those fields before making stronger claims such as “verified data”; avoid that claim in listing copy unless the data owner confirms it.
 
-Open the settings with `/ifeui` or `/inspectforellesmereui`. Use the settings to enable equipment lists, gems and enchants, durability, upgrade information, set summaries and equipment statistics.
+## Media and listing update
 
-### Compatibility
+Use the new brand assets under [docs/media/qfx-gearbrief/](media/qfx-gearbrief/) for the project icon and gallery. The icon should remain recognizable at small listing sizes; do not keep an old UI text crop as the avatar.
 
-Designed for World of Warcraft Retail. EllesmereUI is optional; the addon also provides a native-style fallback.
+Suggested gallery order and captions:
 
-### Support
+1. **Inspect and recommendations together** — “See your gear. Find your next upgrade.”
+2. **Equipment details close-up** — “Every slot. Every detail.” Cover item level, gems, enchants, upgrade tracks, sets and durability.
+3. **Recommendation panel** — “Reference picks for your spec.” Show BIS, TOP3, consumables and stat targets; keep tie marks described as a display aid.
+4. **Bag arrows and item tooltip** — “Upgrades already in your bags.” Show a green arrow and the “Gear upgrade” tooltip line.
+5. **Settings, manager and styling** — “Fits your UI. Works standalone.” Show the settings or manager entry and optional EllesmereUI styling.
+6. **Languages and specs** — “Built for your language and spec.” Show English/Chinese UI and spec or upgrade-track context.
 
-Report bugs on [GitHub Issues](https://github.com/zhufei1000/InspectForEllesmereUI/issues). Include your game version, addon version, relevant Lua error and a screenshot when useful.
+Use descriptive filenames, consistent typography and readable text. If real gameplay screenshots are placed in promotional compositions, label them as illustrative and do not alter gameplay evidence to imply a guarantee.
 
-### Credits
+## Update the existing CurseForge project
 
-Includes code based on TinyInspect and [TinyInspect-Remake by nc-hyw](https://github.com/nc-hyw/TinyInspect-Remake). Original attribution is retained in the included LICENSE.
+1. Confirm the package, test results and real-client smoke check. If the same `v2.3.62` tag or published GitHub Release already exists, do not move or overwrite it; the release workflow preserves already-published assets. Any formal public re-release needs an explicit maintainer version/tag decision.
+2. Copy the title from `title.txt`, the summary from `summary.txt`, and the description from `listing_qfx_gearbrief_combined.md` into the existing project `1735274`; use `summary_zh.txt` or the separate Chinese description where the platform exposes a localized field.
+3. Replace the project icon and gallery with the QFX GearBrief media. Update categories as listed above. Check the public description for stale `Inspect for EllesmereUI` installation paths, old commands presented as the only options, or outdated claims.
+4. Upload `QFXGearBrief_2.3.62.zip` to the existing project, select tested Retail game versions, paste release notes and choose the appropriate release type. EllesmereUI is optional; no external data addon is required for the bundled database.
+5. Review moderation feedback if any, then confirm the approved file is public.
+6. Download the ZIP from the public listing and verify: `QFXGearBrief/QFXGearBrief.toc`, title `QFX GearBrief`, version `v2.3.62`, new SavedVariables, and a clean installation smoke test. Confirm that existing installations can update through project `1735274`.
+7. Check the listing URL and search results after saving; search positions are not guaranteed. Update external links if the slug changes.
 
-## Changelog — ready to paste
+### Optional WoWInterface listing
 
-### Version 2.3.0
+Reuse the brand name, summary, description, screenshots, changelog and ZIP. Acknowledge the original Inspect for EllesmereUI project by 星野緣·羅寧 (MIT), TinyInspect and TinyInspect-Remake in the description. Follow the platform's current upload and category guidance, then verify the public download.
 
-- Public release under the name Inspect for EllesmereUI.
-- Compact character and inspection equipment lists with aligned item levels and recommendation badges.
-- Gem icons and enchant stars positioned beside item names.
-- BIS, TOP1–TOP3 and N/R equipment indicators.
-- Recommended-enchant status colors for matching, missing, different and unavailable states.
-- Bundled Mythic+ and raid recommendation data.
-- Optional EllesmereUI styling.
-- Improved English, Simplified Chinese and Traditional Chinese localization and item-name loading fallbacks.
-- Removed mouseover specialization display and its setting.
+## Suggested release notes for the brand migration
 
-## Publishing process
+These notes describe the working v2.3.62 brand-migration build; adjust dates or version only when an actual public release is approved.
 
-### 1. Confirm the package
-
-The current GitHub release is already available:
-
-https://github.com/zhufei1000/InspectForEllesmereUI/releases/tag/v2.3.0
-
-Use **InspectForEllesmereUI_2.3.0.zip**, the addon asset. GitHub's automatically generated **Source code** archives contain development files and are not the installable addon package.
-
-The existing local package is in the workspace's `dist/` directory. It contains the addon, libraries, localization, textures, GearData and LICENSE. It excludes the local collector, configuration credentials, tests and development documents.
-
-Before choosing a stable release type, perform a fresh in-game installation check: character and inspect panels, recommendations, gems, enchant colors and settings, both with and without EllesmereUI. Automated Lua and packaging tests have passed; these tests use mocked client APIs.
-
-Maintainer note: the bundled recommendation metadata currently contains `internalTest = true`. Review the dataset's release status before advertising it as production-verified. Use a Beta file if this review or the in-game check is still pending. Changing the flag also requires reviewing the data tests; do not remove it solely for presentation.
-
-The TOC declares interfaces 120100 and 120007. Select platform game-version entries that you have actually tested rather than treating the TOC declaration as proof of compatibility.
-
-### 2. Prepare images
-
-Prepare an original square PNG project icon of at least 400 × 400 pixels, following [CurseForge's submission guidance](https://support.curseforge.com/support/solutions/articles/9000199552-project-submission-guide-and-tips).
-
-Suggested screenshots and captions:
-
-- **Character Equipment Overview** — Compact item levels, recommendation badges, gems and enchants.
-- **Inspect Another Player** — Equipment details and optional inspection statistics.
-- **Gear Recommendations** — Specialization-based Mythic+ and raid recommendations.
-- **EllesmereUI Integration** — Inspection panels using EllesmereUI styling.
-- **Addon Settings** — Options for equipment displays and inspection details.
-
-Use screenshots of the current build. Choose a representative character and keep important text readable.
-
-### 3. Create the CurseForge project
-
-Sign in at the [CurseForge author portal](https://authors.curseforge.com/#/projects/create/choose-game), select World of Warcraft, and create an addon project. Fill in the project fields above, paste the short summary and detailed description, add the icon and select the declared license. Link the GitHub repository and issue tracker. Follow the platform's current [project creation instructions](https://support.curseforge.com/support/solutions/articles/9000197241-creating-and-submitting-a-project).
-
-Keep **Inspect for EllesmereUI** as the project name; put **v2.3.0** in the file display name.
-
-### 4. Upload the file
-
-In the project's Files area, upload the addon ZIP, choose tested Retail game versions, paste the changelog and choose the file's release type. Mark EllesmereUI as an optional/recommended integration if its project is available in the dependency selector. No external dependency is required for the bundled database.
-
-CurseForge files undergo moderation. Review any requested changes, then confirm that the approved file and project page are publicly accessible. Release files are the normal default downloads; Beta files require users to opt into Beta downloads. See the [file submission instructions](https://support.curseforge.com/support/solutions/articles/9000197241-creating-and-submitting-a-project).
-
-### 5. Check the public download
-
-Download the file from the public listing and confirm that it installs into one InspectForEllesmereUI folder. Check the displayed version, description, screenshots, dependencies, source link and support link. Enable the addon in-game and repeat the basic smoke check.
-
-### 6. Optional WoWInterface listing
-
-Reuse the name, summary, description, screenshots, changelog and addon ZIP. Follow [WoWInterface's upload FAQ](https://www.wowinterface.com/forums/faq.php?faq=managing); acknowledge the original projects in the description and follow its guidance for modified work and category selection. Wait for approval and verify the public download.
+- Renamed the addon to **QFX GearBrief**; the addon folder and TOC are now `QFXGearBrief`, and release assets follow `QFXGearBrief_<version>.zip`.
+- Added `QFXGearBriefDB` and `QFXGearBriefCharacterDB`, with one-way copying of missing values from the legacy SavedVariables. Existing new values win, and legacy tables remain untouched migration sources.
+- Added `/gearbrief` and `/qfxgearbrief`; `/ifeui`, `/inspectforellesmereui` and the legacy manager API remain compatible.
+- Updated the bag overlay label to QFX GearBrief and the manager bridge to prefer `QFXGearBrief` with a legacy fallback.
+- Updated tooltip, settings, recommendation and listing copy for consistent product wording: tie marks are display-only, custom stat targets are tracking-only, and tolerance applies to weighted secondary-stat comparisons.
+- Updated package verification, upload tooling, release titles and CurseForge copy to the new brand; project ID `1735274` and version `v2.3.62` are unchanged.
 
 ## Future releases
 
-Update `## Version:` in InspectForEllesmereUI.toc, commit the changed source, and push main. Then create and push the matching tag, for example:
+Version increments belong to an explicit formal release decision; local fixes, tests and synchronization keep the current version. When a release version is approved, update `## Version:` and `## LastUpdated:` in [QFXGearBrief.toc](../QFXGearBrief.toc), review the data and docs, then commit and push:
 
 ```sh
+VERSION=v<approved-version>
 git add <changed-files>
-git commit -m "Release v2.3.1"
+git commit -m "Release ${VERSION}"
 git push origin main
-git tag -a v2.3.1 -m "Inspect for EllesmereUI v2.3.1"
-git push origin v2.3.1
+git tag "${VERSION}"
+git push origin "${VERSION}"
 ```
 
-GitHub Actions checks the tag against the TOC, runs tests, builds the ZIP, generates SHA256SUMS.txt and publishes a GitHub Release. Check the [Actions page](https://github.com/zhufei1000/InspectForEllesmereUI/actions) and download the new release asset.
+The `Release addon` workflow checks the tag against the TOC, runs Lua and recommendation tests, builds `QFXGearBrief_<version>.zip`, verifies the archive, generates `dist/SHA256SUMS.txt`, and publishes a GitHub Release with title `QFX GearBrief <tag>`. The package script also accepts `--tag` to enforce the match.
 
-The automation publishes the GitHub Release and, when the `CF_API_TOKEN` repository secret is configured, also uploads the same ZIP to the CurseForge project with the GitHub release notes as changelog and the Retail game versions taken from the TOC `## Interface` line. Uploads are skipped when the file already exists, so re-running the workflow is safe. WoWInterface still requires a manual upload. Update each listing's changelog and supported game versions as appropriate.
-
-To enable automatic CurseForge uploads, generate an upload token on the CurseForge [API Tokens](https://legacy.curseforge.com/account/api-tokens) page and add it as the `CF_API_TOKEN` secret in the repository's Actions settings. Without the secret, the upload steps are skipped and the workflow publishes to GitHub only.
+To enable CurseForge uploads, create an upload token on the [CurseForge API Tokens](https://legacy.curseforge.com/account/api-tokens) page and add it as `CF_API_TOKEN` under the repository's Actions secrets. With the secret configured, the workflow uploads the same ZIP to project `1735274` using the GitHub release notes as Markdown changelog and game versions derived from the TOC `## Interface` line. Without the secret, upload steps are skipped and only GitHub is published. Existing CurseForge files are skipped, and already-published GitHub Releases keep their assets. WoWInterface and other platforms remain manual steps; refresh the CurseForge description, icon, gallery, categories, supported versions and changelog separately from uploading a file.

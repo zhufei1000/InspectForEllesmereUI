@@ -5,6 +5,9 @@ import posixpath
 import zipfile
 import xml.etree.ElementTree as ET
 
+ROOT = Path(__file__).resolve().parents[1]
+ADDON = (ROOT / "QFXGearBrief.toc").stem
+
 
 def verify(path):
     with zipfile.ZipFile(path) as archive:
@@ -12,6 +15,7 @@ def verify(path):
         assert len(names)==len(archive.namelist()),"Duplicate archive members"
         assert not any(x.lower().endswith((".md",".json",".py",".bak",".log")) for x in names)
         tocs=[x for x in names if x.endswith(".toc")]
+        assert {toc.split("/")[0] for toc in tocs}=={ADDON}, f"Expected only the {ADDON} addon root"
         checked=set()
         def visit(name):
             assert name in names,"Missing dependency: "+name

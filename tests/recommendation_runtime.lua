@@ -93,7 +93,7 @@ local inserted=0
 function ChatEdit_InsertLink() inserted=inserted+1 end
 local ns={}
 for _,lang in ipairs({"enUS","zhTW","zhCN","ruRU"}) do
-    assert(loadfile("locales/"..lang..".lua"))("InspectForEllesmereUI",ns)
+    assert(loadfile("locales/"..lang..".lua"))("QFXGearBrief",ns)
 end
 assert(ns.L.Other and ns.L.ShowInspectItemSetSummary and ns.L.LoadingGemInfo)
 if locale=="zhCN" then assert(ns.L.Other=="其他界面")
@@ -102,8 +102,8 @@ elseif locale=="ruRU" then assert(ns.L.Other=="Прочие окна")
 else assert(ns.L.Other=="Other frames") end
 local skinnedButtons=0
 if skin then EllesmereUI={RegisterSkin=function(_,fn) fn({Shell=function() end,Inset=function() end,Panel=function() end,CloseButton=function() end,Font=function() end,OnLooksChanged=function() end,Button=function() skinnedButtons=skinnedButtons+1 end,SquareIcon=function() end}) end} end
-assert(loadfile("EllesmereSkin.lua"))("InspectForEllesmereUI",ns)
-for _,file in ipairs({"Locale","Compat","Core","Stats","Sources","Gear","Consumables","Panel"}) do assert(loadfile("Recommendation"..file..".lua"))("InspectForEllesmereUI",ns) end
+assert(loadfile("EllesmereSkin.lua"))("QFXGearBrief",ns)
+for _,file in ipairs({"Locale","Compat","Core","Stats","Sources","Gear","Consumables","Panel"}) do assert(loadfile("Recommendation"..file..".lua"))("QFXGearBrief",ns) end
 local R=ns.Recommendations
 local function topLabel(rank)
     return ("TOP|cff00e6e6%d|r"):format(rank)
@@ -583,7 +583,7 @@ if TEST_READ_ADDON then
     C_AddOns={LoadAddOn=loadAddon}
     loadAddon("QFXGearData");loadAddon("QFXConsumableData")
     local manifest=QFXGearData:GetMetadata()
-    assert(manifest.internalTest)
+    assert(manifest.internalTest == false, "public recommendation data must not be marked internal test")
     assert(realLike and not manifest.testData or not realLike and manifest.testData)
     local datasetCount,sampleCount=0,0
     before=created

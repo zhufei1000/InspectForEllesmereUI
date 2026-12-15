@@ -34,10 +34,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(sed -n 's/^## Version: *v\{0,1\}//p' InspectForEllesmereUI.toc | head -n 1 | tr -d '\r')"
+          version="$(sed -n 's/^## Version: *v\{0,1\}//p' QFXGearBrief.toc | head -n 1 | tr -d '\r')"
           python tools/upload_curseforge.py \
             --project-id 1735274 \
-            --zip 'dist/InspectForEllesmereUI_*.zip' \
+            --zip 'dist/QFXGearBrief_*.zip' \
             --tag "v$version" \
             --dry-run
       - name: Probe upload endpoint user-agent handling
@@ -61,10 +61,10 @@ jobs:
 
           probe("no-UA", {"Accept": "application/json"})
           probe("custom-UA", {"Accept": "application/json",
-                              "User-Agent": "InspectForEllesmereUI-release"})
+                              "User-Agent": "QFXGearBrief-release"})
           token = os.environ.get("CF_API_TOKEN", "")
           if token:
               probe("token-empty", {"Accept": "application/json",
-                                    "User-Agent": "InspectForEllesmereUI-release",
+                                    "User-Agent": "QFXGearBrief-release",
                                     "X-Api-Token": token})
           PY

@@ -52,14 +52,16 @@ local settingEvents = {
 }
 
 function ns.GetSetting(key)
-    local db = InspectForEllesmereUIDB
+    if ns.MigrateLegacyDatabases then ns.MigrateLegacyDatabases() end
+    local db = QFXGearBriefDB
     if db and db[key] ~= nil then return db[key] end
     return DefaultDB[key]
 end
 
 function ns.SetSetting(key, value)
-    if not InspectForEllesmereUIDB then InspectForEllesmereUIDB = {} end
-    InspectForEllesmereUIDB[key] = value
+    if ns.MigrateLegacyDatabases then ns.MigrateLegacyDatabases() end
+    if type(QFXGearBriefDB) ~= "table" then QFXGearBriefDB = {} end
+    QFXGearBriefDB[key] = value
     local event = settingEvents[key]
     if event then LibEvent:trigger(event) end
     if key == "GearDurabilityAnchorPoint" then LibEvent:trigger("ANCHOR_POINT_CHANGED", key, value) end
@@ -176,7 +178,7 @@ local AnchorPoints = {
 
 local function UpdateAnchorFrame(frame)
     if (not frame or not frame.anchorkey) then return end
-    local anchorPoint = InspectForEllesmereUIDB and InspectForEllesmereUIDB[frame.anchorkey]
+    local anchorPoint = QFXGearBriefDB and QFXGearBriefDB[frame.anchorkey]
     for _, point in ipairs(AnchorPoints) do
         if (frame[point]) then
             frame[point]:GetNormalTexture():SetVertexColor(1, 1, 1)
@@ -272,7 +274,7 @@ end
 
 local frame = CreateFrame("Frame", nil, UIParent)
 frame:Hide()
-local displayName = "Inspect for EllesmereUI"
+local displayName = "QFX GearBrief"
 frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 frame.title:SetPoint("TOPLEFT", 18, -16)
 frame.title:SetText(displayName)
@@ -280,7 +282,7 @@ frame.name = displayName
 ns.SettingsFrame = frame
 
 local function RefreshOptions()
-    if not InspectForEllesmereUIDB then return end
+    if not QFXGearBriefDB then return end
     if not frame.optionsCreated then
         CreateCheckbox(options, frame, frame.title, 18, 9)
         frame.optionsCreated = true
@@ -294,18 +296,19 @@ end
 frame:HookScript("OnShow", RefreshOptions)
 
 LibEvent:attachEvent("VARIABLES_LOADED", function()
-    if (not InspectForEllesmereUIDB) then
-        InspectForEllesmereUIDB = {}
+    if ns.MigrateLegacyDatabases then ns.MigrateLegacyDatabases() end
+    if type(QFXGearBriefDB) ~= "table" then
+        QFXGearBriefDB = {}
     end
-    local version = tonumber(InspectForEllesmereUIDB.version)
-    if not version or version < VERSION then InspectForEllesmereUIDB.version = VERSION end
+    local version = tonumber(QFXGearBriefDB.version)
+    if not version or version < VERSION then QFXGearBriefDB.version = VERSION end
     for k, v in pairs(DefaultDB) do
-        if InspectForEllesmereUIDB[k] == nil then InspectForEllesmereUIDB[k] = v end
+        if QFXGearBriefDB[k] == nil then QFXGearBriefDB[k] = v end
     end
-    InspectForEllesmereUIDB.ShowCorruptedMark = nil
-    InspectForEllesmereUIDB.EnchantParts = nil
+    QFXGearBriefDB.ShowCorruptedMark = nil
+    QFXGearBriefDB.EnchantParts = nil
     for _, key in ipairs(RemovedDBKeys) do
-        InspectForEllesmereUIDB[key] = nil
+        QFXGearBriefDB[key] = nil
     end
     if frame:IsShown() then RefreshOptions() end
 end)
@@ -318,9 +321,7 @@ elseif Settings then
     Settings.RegisterAddOnCategory(category)
 end
 
-SLASH_InspectForEllesmereUI1 = "/inspectforellesmereui"
-SLASH_InspectForEllesmereUI2 = "/ifeui"
-function SlashCmdList.InspectForEllesmereUI(msg, editbox)
+local function HandleGearBriefCommand(msg, editbox)
     local command, argument = (msg or ""):match("^%s*(%S+)%s*(.-)%s*$")
     local recommendations = ns.Recommendations
     if command == "threshold" and recommendations and recommendations.GetUpgradeTolerance then
@@ -337,3 +338,11 @@ function SlashCmdList.InspectForEllesmereUI(msg, editbox)
         Settings.OpenToCategory(frame.category.ID)
     end
 end
+
+SlashCmdList.QFXGearBrief = HandleGearBriefCommand
+-- Legacy command-table alias for integrations and saved macros.
+SlashCmdList.InspectForEllesmereUI = HandleGearBriefCommand
+SLASH_QFXGearBrief1 = "/gearbrief"
+SLASH_QFXGearBrief2 = "/qfxgearbrief"
+SLASH_QFXGearBrief3 = "/ifeui"
+SLASH_QFXGearBrief4 = "/inspectforellesmereui"

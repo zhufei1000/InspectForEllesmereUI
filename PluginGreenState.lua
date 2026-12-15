@@ -48,8 +48,8 @@ end
 local function IsGreenStateEnabled()
     if (locale ~= "zh") then
         return false
-    elseif (InspectForEllesmereUIDB) then
-        return InspectForEllesmereUIDB.ShowPluginGreenState
+    elseif (QFXGearBriefDB) then
+        return QFXGearBriefDB.ShowPluginGreenState
     end
 end
 

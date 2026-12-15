@@ -5,12 +5,13 @@ import re
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-ADDON = "InspectForEllesmereUI"
+TOC = ROOT / "QFXGearBrief.toc"
+ADDON = TOC.stem
 VERSION = r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
 
 
 def build(tag=None):
-    toc = ROOT / f"{ADDON}.toc"
+    toc = TOC
     match = re.search(rf"^## Version:\s*v?({VERSION})\s*$",
                       toc.read_text(encoding="utf-8-sig"), re.MULTILINE)
     if not match:

@@ -59,7 +59,7 @@ jobs:
             gh release upload "$RELEASE_TAG" dist/*.zip dist/SHA256SUMS.txt --clobber
           else
             gh release create "$RELEASE_TAG" dist/*.zip dist/SHA256SUMS.txt \
-              --verify-tag --draft --title "Inspect for EllesmereUI $RELEASE_TAG" --generate-notes
+              --verify-tag --draft --title "QFX GearBrief $RELEASE_TAG" --generate-notes
           fi
           gh release edit "$RELEASE_TAG" --draft=false
       - name: Collect release notes for CurseForge
@@ -70,6 +70,6 @@ jobs:
         run: |
           python tools/upload_curseforge.py \
             --project-id 1735274 \
-            --zip 'dist/InspectForEllesmereUI_*.zip' \
+            --zip 'dist/QFXGearBrief_*.zip' \
             --tag "$RELEASE_TAG" \
             --changelog-file changelog.md

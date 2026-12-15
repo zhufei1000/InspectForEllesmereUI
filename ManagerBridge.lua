@@ -13,10 +13,18 @@ end
 function ns.TryOpenManager(key)
     local manager = Manager()
     if not manager then return false end
-    return manager.OpenAddonSettings("InspectForEllesmereUI", key)
+    -- Prefer the new registration key; older manager builds only know the
+    -- legacy key, so fall back to it instead of making settings unreachable.
+    local ok, opened = pcall(manager.OpenAddonSettings, "QFXGearBrief", key)
+    if ok and opened then return true end
+    local legacyOk, legacyOpened = pcall(manager.OpenAddonSettings, "InspectForEllesmereUI", key)
+    return legacyOk and legacyOpened == true
 end
 
 -- 管理中心适配器通过此表读取设置定义。
+_G.QFXGearBriefManagerAPI = ns
+-- Compatibility alias for earlier manager adapters; new adapters should use
+-- QFXGearBriefManagerAPI.
 _G.InspectForEllesmereUIManagerAPI = ns
 
 local L = ns.L or {}
@@ -134,12 +142,16 @@ function ns.GetSettingsDefinition(context)
 end
 
 -- 斜杠命令接管：管理中心可用时打开右侧扩展栏，否则保留原设置窗口。
-local nativeSlash = SlashCmdList and SlashCmdList.InspectForEllesmereUI
+local nativeSlash = SlashCmdList and (SlashCmdList.QFXGearBrief or SlashCmdList.InspectForEllesmereUI)
 if type(nativeSlash) == "function" then
-    SlashCmdList.InspectForEllesmereUI = function(msg, editbox)
+    local routedSlash = function(msg, editbox)
         if not (msg and msg:find("%S")) and ns.TryOpenManager() then return end
         return nativeSlash(msg, editbox)
     end
+    SlashCmdList.QFXGearBrief = routedSlash
+    -- Register the legacy command-table key on old handler stubs as well;
+    -- Options.lua points both names at the same native function.
+    SlashCmdList.InspectForEllesmereUI = routedSlash
 end
 
 -- 显式原生入口：适配器只做启动器时直接打开原设置窗口。

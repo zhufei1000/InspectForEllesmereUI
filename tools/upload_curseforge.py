@@ -12,14 +12,15 @@ import urllib.request
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-ADDON = "InspectForEllesmereUI"
+TOC = ROOT / "QFXGearBrief.toc"
+ADDON = TOC.stem
 UPLOAD_URL = "https://wow.curseforge.com/api/projects/{project}/upload-file"
 FILES_URL = "https://www.curseforge.com/api/v1/mods/{project}/files?pageIndex=0&pageSize=50"
 VERSIONS_URL = "https://wow.curseforge.com/api/game/versions"
 RETAIL_TYPE_ID = 1
 CHANGELOG_LIMIT = 18000
 # Cloudflare (error 1010) rejects the default Python-urllib signature on the upload endpoint.
-USER_AGENT = "InspectForEllesmereUI-release"
+USER_AGENT = f"{ADDON}-release"
 
 
 def interface_versions(toc_path):
@@ -113,7 +114,7 @@ def main():
     parser.add_argument("--project-id", type=int, required=True, help="CurseForge project ID")
     parser.add_argument("--zip", required=True, help="Installable addon ZIP (glob patterns allowed)")
     parser.add_argument("--tag", required=True, help="Release tag such as v2.3.4")
-    parser.add_argument("--toc", default=str(ROOT / f"{ADDON}.toc"), help="TOC used for game versions")
+    parser.add_argument("--toc", default=str(TOC), help="TOC used for game versions")
     parser.add_argument("--changelog-file", help="Markdown changelog file to attach")
     parser.add_argument("--release-type", default="release", choices=("release", "beta", "alpha"))
     parser.add_argument("--token-env", default="CF_API_TOKEN", help="Environment variable with the API token")

@@ -109,7 +109,7 @@ local function GetItemLevelFrame(self, category)
         self.ItemLevelFrame.levelString:SetTextColor(1, 0.82, 0)
         LibEvent:trigger("ITEMLEVEL_FRAME_CREATED", self.ItemLevelFrame, self)
     end
-    if (InspectForEllesmereUIDB and InspectForEllesmereUIDB.EnableItemLevel) then
+    if (QFXGearBriefDB and QFXGearBriefDB.EnableItemLevel) then
         self.ItemLevelFrame:Show()
         LibEvent:trigger("ITEMLEVEL_FRAME_SHOWN", self.ItemLevelFrame, self, category or "")
     else
@@ -123,7 +123,7 @@ end
 
 --設置裝等文字
 local function SetItemLevelString(self, text, quality)
-    if (quality and InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowColoredItemLevelString) then
+    if (quality and QFXGearBriefDB and QFXGearBriefDB.ShowColoredItemLevelString) then
         local r, g, b, hex = GetItemQualityColorAPI(quality)
         text = format("|c%s%s|r", hex, text)
     end
@@ -133,7 +133,7 @@ end
 --設置部位文字
 local function SetItemSlotString(self, class, equipSlot, link)
     local slotText = ""
-    if (InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowItemSlotString) then
+    if (QFXGearBriefDB and QFXGearBriefDB.ShowItemSlotString) then
         if (equipSlot and string.find(equipSlot, "INVTYPE_") and (not link or SafeIsEquippableItem(link))) then
             slotText = _G[equipSlot] or ""
         elseif (class == ARMOR and (not link or SafeIsEquippableItem(link))) then
@@ -152,7 +152,7 @@ local function SetItemLevelScheduled(button, ItemLevelFrame, link)
     if (not string.match(link, "item:(%d+):")) then return end
     if not itemLevelTaskKeys[button] then
         nextItemLevelTask = nextItemLevelTask + 1
-        itemLevelTaskKeys[button] = "InspectForEllesmereUIItemLevel:" .. nextItemLevelTask
+        itemLevelTaskKeys[button] = "QFXGearBriefItemLevel:" .. nextItemLevelTask
     end
     LibSchedule:AddTask({
         identity  = itemLevelTaskKeys[button],
@@ -264,7 +264,7 @@ end
 --[[ All ]]
 hooksecurefunc("SetItemButtonQuality", function(self, quality, itemIDOrLink, suppressOverlays, isBound)
     if (self.ItemLevelCategory or self.isBag) then return end
-    if (InspectForEllesmereUIDB and not InspectForEllesmereUIDB.EnableItemLevelOther) then
+    if (QFXGearBriefDB and not QFXGearBriefDB.EnableItemLevelOther) then
         if (self.ItemLevelFrame) then self.ItemLevelFrame:Hide() end
         return
     end
@@ -391,9 +391,9 @@ LibEvent:attachEvent("ADDON_LOADED", function(self, addonName)
     if (addonName == "Blizzard_Communities" and GuildNewsButton_SetText) then
         local cache, cacheSize, CACHE_LIMIT = {}, 0, 200
         hooksecurefunc("GuildNewsButton_SetText", function(button, text_color, text, text1, text2, ...)
-            if (not InspectForEllesmereUIDB or 
-                not InspectForEllesmereUIDB.EnableItemLevel or 
-                not InspectForEllesmereUIDB.EnableItemLevelGuildNews) then
+            if (not QFXGearBriefDB or
+                not QFXGearBriefDB.EnableItemLevel or
+                not QFXGearBriefDB.EnableItemLevelGuildNews) then
               return
             end
             if (text2 and type(text2) == "string") then
@@ -452,7 +452,7 @@ end
 
 local function GetDurabilityFrame(button)
     if (not button) then return end
-    if (not button.InspectForEllesmereUIDurabilityFrame) then
+    if (not button.QFXGearBriefDurabilityFrame) then
         local fontAdjust = GetLocale():sub(1,2) == "zh" and 0 or -2
         local anchor = button.IconBorder or button
         local w, h = SafeGetSize(button, 32, 32)
@@ -465,20 +465,20 @@ local function GetDurabilityFrame(button)
         end
         if (w <= 0) then w = 32 end
         if (h <= 0) then h = 32 end
-        button.InspectForEllesmereUIDurabilityFrame = CreateFrame("Frame", nil, button)
-        button.InspectForEllesmereUIDurabilityFrame:SetScale(max(0.75, h<32 and h/32 or 1))
-        button.InspectForEllesmereUIDurabilityFrame:SetFrameLevel(111)
-        button.InspectForEllesmereUIDurabilityFrame:SetSize(w, h)
-        button.InspectForEllesmereUIDurabilityFrame:SetPoint("CENTER", anchor, "CENTER", 0, 0)
-        button.InspectForEllesmereUIDurabilityFrame.text = button.InspectForEllesmereUIDurabilityFrame:CreateFontString(nil, "OVERLAY")
-        button.InspectForEllesmereUIDurabilityFrame.text:SetFont(STANDARD_TEXT_FONT, 11+fontAdjust, "OUTLINE")
-        button.InspectForEllesmereUIDurabilityFrame.text:SetHeight(0)
+        button.QFXGearBriefDurabilityFrame = CreateFrame("Frame", nil, button)
+        button.QFXGearBriefDurabilityFrame:SetScale(max(0.75, h<32 and h/32 or 1))
+        button.QFXGearBriefDurabilityFrame:SetFrameLevel(111)
+        button.QFXGearBriefDurabilityFrame:SetSize(w, h)
+        button.QFXGearBriefDurabilityFrame:SetPoint("CENTER", anchor, "CENTER", 0, 0)
+        button.QFXGearBriefDurabilityFrame.text = button.QFXGearBriefDurabilityFrame:CreateFontString(nil, "OVERLAY")
+        button.QFXGearBriefDurabilityFrame.text:SetFont(STANDARD_TEXT_FONT, 11+fontAdjust, "OUTLINE")
+        button.QFXGearBriefDurabilityFrame.text:SetHeight(0)
     end
-    return button.InspectForEllesmereUIDurabilityFrame
+    return button.QFXGearBriefDurabilityFrame
 end
 
 local function ClearPaperDollDurability(button)
-    local frame = button and button.InspectForEllesmereUIDurabilityFrame
+    local frame = button and button.QFXGearBriefDurabilityFrame
     if (frame and frame.text) then
         frame.text:SetText("")
     end
@@ -497,7 +497,7 @@ end
 --裝備耐久度（位置可調，EUI 的耐久度位置不可調）
 local function SetPaperDollDurability(button)
     if (not button) then return end
-    if (InspectForEllesmereUIDB and InspectForEllesmereUIDB.ShowGearDurability == false) then
+    if (QFXGearBriefDB and QFXGearBriefDB.ShowGearDurability == false) then
         ClearPaperDollDurability(button)
         return
     end
@@ -512,7 +512,7 @@ local function SetPaperDollDurability(button)
     end
 
     local percentage = (current / maxDurability) * 100
-    SetFrameTextAnchor(frame.text, frame, InspectForEllesmereUIDB and InspectForEllesmereUIDB.GearDurabilityAnchorPoint or "BOTTOM")
+    SetFrameTextAnchor(frame.text, frame, QFXGearBriefDB and QFXGearBriefDB.GearDurabilityAnchorPoint or "BOTTOM")
     SetDurabilityTextColor(frame.text, percentage)
     frame.text:SetFormattedText("%.0f%%", percentage)
 end
@@ -568,6 +568,6 @@ end)
 -- 位置設置
 LibEvent:attachTrigger("ITEMLEVEL_FRAME_SHOWN", function(self, frame, parent, category)
     local key = category == "AltEquipment" and "EnableItemLevelAltEquipment" or "EnableItemLevel"
-    if InspectForEllesmereUIDB and not InspectForEllesmereUIDB[key] then frame:Hide() end
+    if QFXGearBriefDB and not QFXGearBriefDB[key] then frame:Hide() end
 end)
 

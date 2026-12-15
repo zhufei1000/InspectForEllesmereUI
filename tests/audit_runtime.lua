@@ -105,7 +105,7 @@ info:GetUnitItemLevel("player")
 assert(reads == before + 3, "An item-instance link change invalidates the scan immediately")
 worn = link
 ready = false
-InspectForEllesmereUIDB={EnableItemLevel=true,EnableItemLevelOther=true}
+QFXGearBriefDB={EnableItemLevel=true,EnableItemLevelOther=true}
 assert(loadfile("ItemLevel.lua"))()
 local first,second=CreateFrame("Button"),CreateFrame("Button")
 hooks.SetItemButtonQuality(first,4,link)
@@ -115,13 +115,13 @@ ready=true;clock=1
 for _,frame in ipairs(frames) do if frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame,1) end end
 assert(first.ItemLevelFrame.levelString.text==321 and second.ItemLevelFrame.levelString.text==321,
     "two buttons with the same pending item both receive their item levels")
-InspectForEllesmereUIDB.ShowColoredItemLevelString = true
+QFXGearBriefDB.ShowColoredItemLevelString = true
 LibStub:GetLibrary("LibEvent.7000"):trigger("ITEMLEVEL_DISPLAY_CHANGED")
 assert(first.ItemLevelFrame.levelString.text == "|cff00ff00321|r"
     and second.ItemLevelFrame.levelString.text == first.ItemLevelFrame.levelString.text,
     "Changing the item-level color redraws existing buttons")
 local ns={Skin={Font=function() end,Panel=function() end}}
-assert(loadfile("InspectCore.lua"))("InspectForEllesmereUI",ns)
+assert(loadfile("InspectCore.lua"))("QFXGearBrief",ns)
 hooks.NotifyInspect("target")
 ReInspect("target")
 LibStub:GetLibrary("LibEvent.7000"):event("INSPECT_READY","test-guid")
@@ -153,7 +153,7 @@ function info:GetUnitItemLevel(unit,values)
     values[STAT_CRITICAL_STRIKE]={value=100}
     return 0,321
 end
-assert(loadfile("InspectUnitStats.lua"))("InspectForEllesmereUI",ns)
+assert(loadfile("InspectUnitStats.lua"))("QFXGearBrief",ns)
 local panel=CreateFrame("Frame")
 panel.expandButton,panel.statsFrame=CreateFrame("Button"),CreateFrame("Frame")
 panel.itemStats={[STAT_CRITICAL_STRIKE]={value=50}}
@@ -182,7 +182,7 @@ assert(findStat(HEALTH).Value.text=="-" and findStat(LEVEL).Value.text=="-",
     "restricted levels and health use unknown placeholders")
 assert(findStat(STAT_CRITICAL_STRIKE).Value.text=="-","restricted cached ratings never reach the UI")
 function GetSpecializationInfoByID() return targetSpec,secret,nil,secret end
-assert(loadfile("InspectUnitSpecialization.lua"))("InspectForEllesmereUI",ns)
+assert(loadfile("InspectUnitSpecialization.lua"))("QFXGearBrief",ns)
 local specializationPanel=CreateFrame("Frame")
 specializationPanel.specicon,specializationPanel.spectext=CreateFrame("Texture"),CreateFrame("FontString")
 specializationPanel.unit = "target"
@@ -193,8 +193,8 @@ assert(not specializationPanel.specicon.shown and specializationPanel.spectext.t
     "restricted target specialization text and icon clear safely")
 if locale:sub(1,2)=="zh" then
     C_Item.GetItemStats=function() return nil end
-    InspectForEllesmereUIDB.ShowPluginGreenState=true
-    assert(loadfile("PluginGreenState.lua"))("InspectForEllesmereUI", ns)
+    QFXGearBriefDB.ShowPluginGreenState=true
+    assert(loadfile("PluginGreenState.lua"))("QFXGearBrief", ns)
     local row = CreateFrame("Frame")
     row.link, row.label = link, CreateFrame("Frame")
     row.prefixWidth = 68
@@ -205,10 +205,10 @@ if locale:sub(1,2)=="zh" then
     LibStub:GetLibrary("LibEvent.7000"):trigger("INSPECT_ITEMFRAME_UPDATED", row)
 end
 local optionState = {version = 99, ShowGearDurability = false}
-InspectForEllesmereUIDB = optionState
+QFXGearBriefDB = optionState
 SlashCmdList = {}
 local beforeOptions = #frames
-assert(loadfile("Options.lua"))("InspectForEllesmereUI", ns)
+assert(loadfile("Options.lua"))("QFXGearBrief", ns)
 listeners:event("VARIABLES_LOADED")
 assert(#frames == beforeOptions + 2 and optionState.version == 99 and optionState.ShowGearDurability == false
     and optionState.ShowGemAndEnchant == true, "Settings fill missing defaults and defer controls with newer saved variables")
