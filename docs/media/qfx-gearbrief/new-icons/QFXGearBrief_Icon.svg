@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+  <linearGradient id="gold" x1="0" y1="0" x2="0.82" y2="1"><stop stop-color="#fff0b6"/><stop offset=".24" stop-color="#f9cc67"/><stop offset=".56" stop-color="#c98727"/><stop offset="1" stop-color="#89501b"/></linearGradient>
+  <linearGradient id="gold2" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff5cf"/><stop offset=".36" stop-color="#eab650"/><stop offset="1" stop-color="#a65d20"/></linearGradient>
+  <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#36516b"/><stop offset=".48" stop-color="#1e344a"/><stop offset="1" stop-color="#0b192b"/></linearGradient>
+  <linearGradient id="cyan" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#c1fbff"/><stop offset=".30" stop-color="#66e4ef"/><stop offset=".66" stop-color="#25a8c5"/><stop offset="1" stop-color="#12627f"/></linearGradient>
+  <linearGradient id="lens" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#183b4d"/><stop offset="1" stop-color="#081b2b"/></linearGradient>
+  <linearGradient id="green" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="#d1ffac"/><stop offset=".34" stop-color="#85f58a"/><stop offset="1" stop-color="#25b86b"/></linearGradient>
+</defs>
+<!-- Forged armor silhouette; no enclosing tile or backdrop. -->
+<path d="M151 37 L190 51 Q218 83 246 51 L285 37 352 73 402 143 361 199 329 184 331 335 218 397 105 335 107 184 75 199 34 143 84 73Z" transform="translate(2 9)" fill="#07111d" opacity=".43"/>
+<path d="M151 37 L190 51 Q218 83 246 51 L285 37 352 73 402 143 361 199 329 184 331 335 218 397 105 335 107 184 75 199 34 143 84 73Z" fill="url(#gold)" stroke="#101b29" stroke-width="11" stroke-linejoin="round"/>
+<path d="M151 49 183 62 Q218 101 253 62 L285 49 343 82 386 143 357 183 321 166 318 327 218 383 118 327 115 166 79 183 50 143 93 82Z" fill="url(#steel)" stroke="#ffdb86" stroke-width="4" stroke-linejoin="round"/>
+<!-- Neck opening and gold collar -->
+<path d="M146 48 184 61 Q218 100 252 61 L290 48 277 90 Q251 119 218 135 Q185 119 159 90Z" fill="url(#gold2)" stroke="#152335" stroke-width="5" stroke-linejoin="round"/>
+<path d="M181 61 Q218 95 255 61 L247 81 Q218 105 189 81Z" fill="#0b1928" stroke="#ffe5a1" stroke-width="2.5"/>
+<!-- Broad angular pauldrons -->
+<path d="M149 58 94 86 51 143 79 181 119 160 172 111Z" fill="url(#gold)" stroke="#172638" stroke-width="5" stroke-linejoin="round"/>
+<path d="M287 58 342 86 385 143 357 181 317 160 264 111Z" fill="url(#gold)" stroke="#172638" stroke-width="5" stroke-linejoin="round"/>
+<path d="M143 70 101 94 65 141 80 160 111 146 153 104Z M293 70 335 94 371 141 356 160 325 146 283 104Z" fill="url(#gold2)" stroke="#ffe4a1" stroke-width="2.5" stroke-linejoin="round"/>
+<!-- Breastplate facets -->
+<path d="M172 116 218 141 264 116 309 167 299 238 218 275 137 238 127 167Z" fill="url(#gold)" stroke="#101c2b" stroke-width="6" stroke-linejoin="round"/>
+<path d="M178 130 218 153 258 130 295 171 286 229 218 260 150 229 141 171Z" fill="url(#steel)" stroke="#ffe0a0" stroke-width="3" stroke-linejoin="round"/>
+<path d="M142 172 178 132 218 154 218 257 152 227Z" fill="#52718b" opacity=".28"/>
+<path d="M218 155 258 131 294 171 285 228 218 257Z" fill="#091827" opacity=".3"/>
+<path d="M218 169 242 194 218 224 194 194Z" fill="url(#gold2)" stroke="#101c2a" stroke-width="4" stroke-linejoin="round"/>
+<path d="M218 179 232 194 218 212 204 194Z" fill="#78e7ee" stroke="#d2fbff" stroke-width="2" stroke-linejoin="round"/>
+<!-- Lower overlapping armor lames -->
+<path d="M126 244 218 283 310 244 308 274 218 317 128 274Z" fill="url(#gold)" stroke="#142132" stroke-width="5" stroke-linejoin="round"/>
+<path d="M129 281 218 321 307 281 305 322 218 371 131 322Z" fill="url(#gold)" stroke="#142132" stroke-width="5" stroke-linejoin="round"/>
+<path d="M142 254 218 287 294 254 M143 291 218 326 293 291" fill="none" stroke="#ffe1a1" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<!-- Inspection lens handle, offset and deliberately bold for small icons -->
+<path d="M379 375 469 465" fill="none" stroke="#081420" stroke-width="48" stroke-linecap="round"/>
+<path d="M379 375 469 465" fill="none" stroke="url(#cyan)" stroke-width="34" stroke-linecap="round"/>
+<path d="M396 390 468 462" fill="none" stroke="#d0fbff" stroke-opacity=".65" stroke-width="4" stroke-linecap="round"/>
+<circle cx="340" cy="329" r="112" fill="#06121f" stroke="#07121e" stroke-width="12"/>
+<circle cx="340" cy="329" r="104" fill="url(#cyan)" stroke="#b1f6fc" stroke-width="3"/>
+<circle cx="340" cy="329" r="81" fill="url(#lens)" stroke="#10354b" stroke-width="7"/>
+<path d="M259 318 A82 82 0 0 1 310 253" fill="none" stroke="#b8f9fd" stroke-width="3.5" stroke-linecap="round" opacity=".8"/>
+<!-- Green upgrade arrow, the product's signature indicator -->
+<path d="M340 269 395 324 369 324 369 380 311 380 311 324 285 324Z" transform="translate(0 4)" fill="#05151d" stroke="#06141e" stroke-width="8" stroke-linejoin="round"/>
+<path d="M340 269 395 324 369 324 369 380 311 380 311 324 285 324Z" fill="url(#green)" stroke="#0b3431" stroke-width="5" stroke-linejoin="round"/>
+<path d="M340 278 383 320 363 320 363 371" fill="none" stroke="#d2ffbf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+</svg>
