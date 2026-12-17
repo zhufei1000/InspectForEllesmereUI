@@ -119,11 +119,16 @@ function C.EquippedID(slot, cache)
     return tonumber(link:match("item:(%d+)"))
 end
 
+function C.EnchantID(link)
+    if not C.Safe(link) or type(link) ~= "string" then return end
+    return tonumber(link:match("item:%d+:(%d+)")) or 0
+end
+
 function C.EquippedEnchantID(slot, cache)
     if InCombatLockdown() then return end
     local link = equippedLink(slot, cache)
     if not C.Safe(link) or type(link) ~= "string" then return end
-    return tonumber(link:match("item:%d+:(%d+)")) or 0
+    return C.EnchantID(link)
 end
 
 function C.Owned(itemID)

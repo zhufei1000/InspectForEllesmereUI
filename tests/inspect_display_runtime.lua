@@ -82,6 +82,9 @@ function CreateFrame(kind,name,parent,template)
     local frame=setmetatable({parent=parent,shown=true,scripts={}}, {__index=methods})
     frames[#frames+1]=frame
     if name then _G[name]=frame end
+    if template=="CharacterStatFrameTemplate" then
+        frame.Label,frame.Value,frame.Background=frame:CreateFontString(),frame:CreateFontString(),frame:CreateTexture()
+    end
     if template=="GarrisonFollowerPortraitTemplate" then
         frame.PortraitRingQuality=frame:CreateTexture()
         frame.LevelBorder=frame:CreateTexture()
@@ -121,6 +124,10 @@ local equipment={
     [107]={sockets=0,track="Myth",current=8,maximum=6},
     [108]={sockets=0,track="Hero",current=8,maximum=6},
     [109]={sockets=0,track="Myth",current=9,maximum=6},
+    [110]={sockets=0,track="Mythic+",trackID=973,current=2,maximum=6},
+    [111]={sockets=0,track="Veteran",trackID=972,current=3,maximum=6},
+    [112]={sockets=0,track="Explorer",trackID=970,current=1,maximum=6},
+    [113]={sockets=0,track="Myth",trackID=978,current=4,maximum=6},
 }
 local loaded, requested = {}, {}
 local enchantNames={}
@@ -132,16 +139,18 @@ C_TooltipInfo={GetInventoryItem=function(unit,slot)
 end}
 local function idOf(item) return type(item)=="number" and item or tonumber(item:match("item:(%d+)")) end
 C_Item={}
-C_LootJournal={}
+C_LootJournal={GetItemSetItems=function() return {{invType=1},{invType=2}} end}
+function C_Item.GetItemSetInfo(id) if id==81 then return "Test set" end end
 function C_Item.GetItemInfo(item)
     local id=idOf(item)
     if not equipment[id] and not loaded[id] then return end
-    return "Item "..id,itemLink(id),4,321,nil,nil,nil,nil,nil,1000+id
+    return "Item "..id,itemLink(id),4,321,nil,nil,nil,nil,nil,1000+id,nil,nil,nil,nil,nil,id==106 and 81 or nil
 end
 function C_Item.GetItemStats(link)
     local item=equipment[idOf(link)]
     if item.missingStats then return end
-    return item.sockets>0 and {EMPTY_SOCKET_PRISMATIC=item.sockets} or {}
+    if not (item.sockets>0) then return {} end
+    return {[item.socketKey or EMPTY_SOCKET_PRISMATIC]=item.sockets}
 end
 function C_Item.GetItemGemID(link,index)
     local id=idOf(link)
@@ -158,14 +167,16 @@ function C_Item.GetItemIconByID(item) return 1000+idOf(item) end
 function C_Item.RequestLoadItemDataByID(id) requested[id]=(requested[id] or 0)+1 end
 function C_Item.GetItemUpgradeInfo(link)
     local item=equipment[idOf(link)]
-    if item.track then return {trackString=item.track,currentLevel=item.current,maxLevel=item.maximum} end
+    if item.track then return {trackString=item.track,trackStringID=item.trackID,currentLevel=item.current,maxLevel=item.maximum} end
 end
 function C_Item.GetItemQualityColor() return 1,0.82,0 end
 C_TradeSkillUI={GetItemCraftedQualityInfo=function(link)
     local quality=equipment[idOf(link)].crafted
     if quality then return {quality=quality,iconChat="Professions-ChatIcon-Quality-Tier"..quality} end
 end}
-QFXGearBriefDB={ShowGemAndEnchant=true, ShowUpgradeInfo=true, ShowPluginGreenState=greenState}
+QFXGearBriefDB={ShowGemAndEnchant=true, ShowUpgradeInfo=true, ShowPluginGreenState=greenState,
+    EnableGems=true, EnableEnchants=true, CharacterListGems=true, CharacterListEnchants=true,
+    InspectListGems=true, InspectListEnchants=true}
 assert(loadfile("libs/LibStub.lua"))()
 assert(loadfile("libs/LibEvent.lua"))()
 assert(loadfile("libs/LibSchedule.lua"))()
@@ -199,6 +210,8 @@ for _,lang in ipairs({"enUS","zhTW","zhCN","ruRU"}) do
     assert(loadfile("locales/"..lang..".lua"))("QFXGearBrief",ns)
 end
 assert(loadfile("EllesmereSkin.lua"))("QFXGearBrief",ns)
+assert(loadfile("InspectFonts.lua"))("QFXGearBrief",ns)
+assert(loadfile("GearLevels.lua"))("QFXGearBrief",ns)
 assert(loadfile("InspectUnit.lua"))("QFXGearBrief",ns)
 assert(loadfile("InspectUnitGemAndEnchant.lua"))("QFXGearBrief",ns)
 assert(loadfile("PluginGreenState.lua"))("QFXGearBrief",ns)
@@ -217,10 +230,35 @@ local function tick(delta)
 end
 local parent=CreateFrame("Frame")
 local panel=ShowInspectItemListFrame("player",parent,321,321)
+for row, slot in ipairs({1,2,3,15,5,9,10,6,7,8,11,12,13,14,16,17}) do
+    assert(panel["item"..row].index == slot, "Paper doll order: left, right, weapons")
+end
 assert(panel.item1.link==inventory.player[1],"Inventory instance link must survive GetItemInfo")
-assert(panel.item1.itemString.text:find("|cffffd200[Hero 6/6]|r",1,true),"Ordinary upgrade tracks stay gold")
+assert(panel.item1.itemString.text:find("|cffa335ee[Hero 6/6]|r",1,true),"Hero track prefix uses the epic quality color")
+local heroColor=panel.item1.levelString.textColor
+assert(abs(heroColor[1]-163/255)<1e-6 and abs(heroColor[2]-53/255)<1e-6 and abs(heroColor[3]-238/255)<1e-6,"Hero item level shares the track color")
 assert(panel.item2.itemString.text:find((ns.L and ns.L.NoUpgradeTrack) or "No upgrade track",1,true))
+local qualityColor=panel.item2.levelString.textColor
+assert(qualityColor[1]==1 and qualityColor[2]==0.82 and qualityColor[3]==0,"Items without an active track use their quality color")
 assert(panel.item15.itemString.text:find((ns.L and ns.L.CraftedEquipment) or "Crafted",1,true))
+local paletteParent=CreateFrame("Frame")
+local paletteInventory=inventory.player
+local trackCases={
+    {110,"|cff0070dd","Mythic+ 2/6",0,112/255,221/255},
+    {111,"|cff1eff00","Veteran 3/6",30/255,1,0},
+    {112,"|cffffffff","Explorer 1/6",1,1,1},
+    {113,"|cffff7d00","Myth 4/6",1,125/255,0},
+}
+for _,case in ipairs(trackCases) do
+    inventory.player={[1]=itemLink(101),[2]=itemLink(case[1])}
+    local palettePanel=ShowInspectItemListFrame("player",paletteParent,321,321)
+    assert(palettePanel.item2.itemString.text:find(case[2].."["..case[3].."]|r",1,true),"A known track ID takes priority over its localized label")
+    local color=palettePanel.item2.levelString.textColor
+    assert(abs(color[1]-case[4])<1e-6 and abs(color[2]-case[5])<1e-6 and abs(color[3]-case[6])<1e-6,"Track-colored item levels follow the same palette")
+end
+inventory.player=paletteInventory
+paletteParent:Hide()
+panel=ShowInspectItemListFrame("player",parent,321,321)
 local stickyWidth = panel.gemBaseWidth
 local savedInventory = inventory.player
 local savedRequested = {}
@@ -234,20 +272,18 @@ for k in pairs(requested) do requested[k] = nil end
 for k, v in pairs(savedRequested) do requested[k] = v end
 local qualitySize=useSkin and 11 or 14
 assert(panel.item15.itemString.text:find("|A:Professions-ChatIcon-Quality-Tier2:"..qualitySize..":"..qualitySize.."|a",1,true))
-assert(panel.item1.levelDigits[1].text=="3" and panel.item1.levelDigits[2].text=="2" and panel.item1.levelDigits[3].text=="1","First row renders all item-level digits")
-assert(panel.item2.levelDigits[1].text=="3" and panel.item2.levelDigits[2].text=="3" and panel.item2.levelDigits[3].text=="4","Different proportional-width numbers retain their values")
+assert(panel.item1.levelString.text=="321" and panel.item2.levelString.text=="334","Item levels render as complete continuous strings")
+assert(panel.item1.levelDigits==nil and panel.item2.levelDigits==nil,"Item levels no longer use separate per-digit font strings")
 assert(panel.item1.levelString:GetStringWidth()~=panel.item2.levelString:GetStringWidth(),"Fixture reproduces the proportional-font width mismatch")
-local firstDigit,secondDigit=panel.item1.levelDigits[1],panel.item1.levelDigits[2]
-local digitPitch=secondDigit.point[4]-firstDigit.point[4]
-assert(digitPitch<firstDigit:GetWidth(),"Repeated-run advance avoids single-character boundary padding between digits")
-assert(digitPitch<=ns.Skin.Pixel((6*10+2)/10,panel,"ceil"),"Digit pitch reserves no additional even-pixel padding")
-assert(panel.item1.badgeString.point[4]-panel.item1.levelString.point[4]-panel.item1.levelString:GetWidth()<=3.5,"Compact gap between item level and recommendation badge")
+local levelGap=panel.item1.badgeString.point[4]-panel.item1.levelString.point[4]-panel.item1.levelString:GetWidth()
+assert(levelGap<=3.5,"Original compact gap between item level and recommendation badge remains unchanged")
 local rowPixels=panel.item1:GetHeight()*(useSkin and panel:GetEffectiveScale() or 1)
 assert(rowPixels%2==0,"Row centers stay on the same physical pixel grid")
 for i=1,16 do
     local row=panel["item"..i]
     assert(row:GetHeight()==panel.item1:GetHeight(),"Uniform row spacing")
     assert(row.levelString:GetWidth()==panel.item1.levelString:GetWidth(),"Shared item-level column")
+    assert(row.levelString.justifyH=="LEFT" and row.levelString.justifyV=="MIDDLE","Item levels use continuous left-aligned text")
     assert(row.label.text.wordWrap==false and row.label.text:GetWidth()>=row.label.text:GetStringWidth(),
         "slot labels fit on one line using their measured text widths")
     assert(row.label:GetWidth()==panel.item1.label:GetWidth(),"Slot labels share the same column width")
@@ -256,7 +292,7 @@ for i=1,16 do
             local prefix = assert(row[key], "Enabled stat prefixes exist")
             local right = prefix.point[2] + prefix:GetWidth()
             assert(row.label:GetWidth() >= right, "Prefix column contains every stat box")
-            assert(row.levelDigits[1].point[4] >= right + 3, "Item level starts after every stat box with a gap")
+            assert(row.levelString.point[4] >= right + 3, "Item level starts after every stat box with a gap")
         end
     else
         assert(not row.ITEM_MOD_HASTE_RATING_SHORT, "Disabled or unsupported stat prefixes leave slot labels intact")
@@ -264,12 +300,6 @@ for i=1,16 do
     assert(row.width==row.itemString.point[4]+row.itemString:GetWidth(),"Each row reserves only its own displayed name width")
     assert(row.itemString.point[4]==panel.item1.itemString.point[4],"Names start in the same column")
     assert(row.itemString.justifyV=="MIDDLE" and row.levelString.justifyV=="MIDDLE" and row.label.text.justifyV=="MIDDLE","Shared vertical text alignment")
-    for digitIndex=1,3 do
-        local digit=row.levelDigits[digitIndex]
-        local reference=panel.item1.levelDigits[digitIndex]
-        assert(digit:GetWidth()==reference:GetWidth() and digit.point[4]==reference.point[4],"Digits occupy identical cell positions across every row")
-        assert(digit.justifyH=="CENTER" and digit.justifyV=="MIDDLE","Digits share centered placement")
-    end
 end
 assert(panel.xicon1.texture.art==1201 and panel.xicon2.texture.art==1202,"Uncached gems render through gem IDs")
 assert(panel.xicon1.itemLink=="item:201" and requested[201]==1)
@@ -278,7 +308,8 @@ ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.gemRetryUntil==gemDeadline and requested[201]==gemRequests,
     "unchanged equipment refreshes preserve the gem retry window and pending requests")
 assert(panel:GetWidth()>=panel.item1.width+4+16*2+2+36,"All filled gems reserve width")
-if useSkin then assert(panel.xicon1.ppBorder and panel.xicon1.ppBorder[5]==2,"Use EUI pixel borders") end
+assert(not panel.xicon1.ppBorder and not panel.xicon1.backdrop,
+    "Socketed gems display their icon without a custom gem border or dark backdrop")
 local compactParent=CreateFrame("Frame")
 compactParent:SetHeight(424)
 local compact=ShowInspectItemListFrame("player",compactParent,321,321)
@@ -297,7 +328,16 @@ inventory.player[2]=itemLink(101)
 ShowInspectItemListFrame("player",parent,321,321)
 local otherParent=CreateFrame("Frame")
 local other=ShowInspectItemListFrame("target",otherParent,321,321)
-assert(other.xicon1.texture.atlas=="socket-prismatic" and other.xicon2.texture.art==1203,"Noncontiguous sockets preserve order")
+assert(other.xicon1.texture.art=="Interface\\ItemSocketingFrame\\UI-EmptySocket-Prismatic" and other.xicon1.texture.atlas==nil
+    and other.xicon2.texture.art==1203,"Empty sockets use the native Prismatic texture while filled sockets keep the gem icon")
+assert(not other.xicon1.ppBorder and not other.xicon1.backdrop,
+    "Empty sockets use the native socket artwork without our custom frame")
+equipment[103].socketKey="EMPTY_SOCKET_RED"
+ShowInspectItemListFrame("target",otherParent,321,321)
+assert(other.xicon1.texture.art=="Interface\\ItemSocketingFrame\\UI-EmptySocket-Red" and other.xicon2.texture.art==1203,
+    "Red empty sockets use their own native color texture and filled positions still show gems")
+equipment[103].socketKey=nil
+ShowInspectItemListFrame("target",otherParent,321,321)
 assert(HasTask(other.gemTaskKey))
 panel:Hide()
 assert(HasTask(other.gemTaskKey),"Hiding one panel must not cancel another")
@@ -337,36 +377,57 @@ assert(count==2 and info[2].link==itemLink(203),"Missing item stats must not pre
 equipment[103].missingStats=false
 inventory.player[2]=itemLink(106)
 panel=ShowInspectItemListFrame("player",parent,321,321)
-assert(panel.item2.itemString.text:find("[Myth]",1,true),"Track-only info stays valid")
+assert(panel.item2.itemString.text:find("|cffff7d00[Myth]|r",1,true),"Track-only info stays valid and uses the Myth orange")
 
 local mythLink = upgradeLink(107, {900,12856,901})
 inventory.target[2] = mythLink
 other = ShowInspectItemListFrame("target",otherParent,321,321)
-assert(other.item2.itemString.text=="|cff69e888[Myth 8/6]|r "..mythLink,"Inspected Venomforged Myth track is green")
+assert(other.item2.itemString.text=="|cffff3b3b[Myth 8/6]|r "..mythLink,"Venomforged track prefix is vivid red based on its bonus ID")
+local venomColor=other.item2.levelString.textColor
+assert(venomColor[1]==1 and abs(venomColor[2]-125/255)<1e-6 and venomColor[3]==0,"Venomforged item level keeps the Myth track color")
 inventory.target[2] = nil
 
 inventory.player[2] = upgradeLink(108, {900,12848})
 ShowInspectItemListFrame("player",parent,321,321)
-assert(panel.item2.itemString.text:find("|cff69e888[Hero 8/6]|r",1,true),"Equipped Venomforged Hero track is green")
+assert(panel.item2.itemString.text:find("|cffff3b3b[Hero 8/6]|r",1,true),"Venomforged Hero also uses the red track prefix")
+assert(abs(panel.item2.levelString.textColor[1]-163/255)<1e-6 and abs(panel.item2.levelString.textColor[2]-53/255)<1e-6 and abs(panel.item2.levelString.textColor[3]-238/255)<1e-6,"Venomforged Hero item level keeps its purple track color")
 inventory.player[2] = upgradeLink(109, {900}, ":1:9:12856")
 ShowInspectItemListFrame("player",parent,321,321)
-assert(panel.item2.itemString.text:find("|cffffd200[Myth 9/6]|r",1,true),"Elevated drops and item modifiers do not count as Venomforged bonuses")
+assert(panel.item2.itemString.text:find("|cffff7d00[Myth 9/6]|r",1,true),"A non-Venomforged elevated item keeps the ordinary Myth palette")
+assert(panel.item2.levelString.textColor[1]==1 and abs(panel.item2.levelString.textColor[2]-125/255)<1e-6,"Ordinary item level colors are not driven by numeric cap comparisons")
 
 inventory.player[2] = upgradeLink(101, {12856})
 inventory.player[16] = upgradeLink(102, {13852,900})
 ShowInspectItemListFrame("player",parent,321,321)
-assert(panel.item2.itemString.text:find("|cff69e888["..ns.L.VenomforgedEquipment.."]|r",1,true),"Missing track uses the localized Venomforged label")
-assert(panel.item15.itemString.text:find("|cff69e888["..ns.L.CraftedEquipment.." |A:Professions-ChatIcon-Quality-Tier2:",1,true),"Venomforged crafted quality stays visible in green")
+assert(panel.item2.itemString.text:find("|cffff3b3b["..ns.L.VenomforgedEquipment.."]|r",1,true),"Missing-track Venomforged uses the red label")
+assert(panel.item15.itemString.text:find("|cffff3b3b["..ns.L.CraftedEquipment.." |A:Professions-ChatIcon-Quality-Tier2:",1,true),"Venomforged crafted label stays visible in red")
 QFXGearBriefDB.ShowUpgradeInfo=false
 panel=ShowInspectItemListFrame("player",parent,321,321)
-assert(panel.item15.itemString.text==inventory.player[16],"Disabled prefix setting remains respected")
+assert(panel.item15.itemString.text==inventory.player[16],"Disabled upgrade prefix setting remains respected")
 inventory.player[2] = itemLink(106)
+ShowInspectItemListFrame("player",parent,321,321)
+assert(panel.item2.itemString.text==inventory.player[2],"Hidden track text keeps the raw item name and link")
+local disabledMythColor=panel.item2.levelString.textColor
+assert(abs(disabledMythColor[1]-1)<1e-6 and abs(disabledMythColor[2]-125/255)<1e-6 and disabledMythColor[3]==0,
+    "Item level remains Myth orange when track text is hidden")
+QFXGearBriefDB.ShowUpgradeInfo=true
+ShowInspectItemListFrame("player",parent,321,321)
+assert(panel.item2.itemString.text:find("|cffff7d00[Myth]|r",1,true),"Re-enabling track text restores the cached colored prefix")
+local enabledMythColor=panel.item2.levelString.textColor
+assert(abs(enabledMythColor[1]-1)<1e-6 and abs(enabledMythColor[2]-125/255)<1e-6 and enabledMythColor[3]==0,
+    "Showing or hiding track text does not alter item level color")
+QFXGearBriefDB.ShowUpgradeInfo=false
+ShowInspectItemListFrame("player",parent,321,321)
+assert(panel.item2.itemString.text==inventory.player[2],"Hiding track text again removes only the prefix")
+local rehiddenMythColor=panel.item2.levelString.textColor
+assert(abs(rehiddenMythColor[1]-1)<1e-6 and abs(rehiddenMythColor[2]-125/255)<1e-6 and rehiddenMythColor[3]==0,
+    "Track color remains applied after toggling the prefix off")
 inventory.player[16]=itemLink(102):gsub("item:102:0:","item:102:9001:")
 ShowInspectItemListFrame("player",parent,321,321)
 local enchantPanel=panel.item15.enchantFrame
 assert(enchantPanel and enchantPanel:IsShown(),"Actual enchanted gear gets an enchant display")
 assert(enchantPanel.currentEnchantText==((ns.L and ns.L.EnchantedEquipment) or "Enchanted"),"Pending enchant is not marked missing")
-assert(enchantPanel.tex.atlas=="PetJournal-FavoritesIcon" and enchantPanel:GetWidth()==16,"Reuse the recommendation star at a compact size")
+assert(enchantPanel.tex.atlas=="PetJournal-FavoritesIcon" and enchantPanel:GetWidth()==22 and enchantPanel:GetHeight()==22,"Reuse the enlarged recommendation star")
 assert(enchantPanel.enchantState=="unknown" and enchantPanel.tex.vertexColor[2]==0.85,"Unavailable recommendations do not produce a false mismatch")
 assert(panel.enchantWaitTooltips[7001] and HasTask(panel.gemTaskKey))
 enchantNames[9001]="Radiant Power |A:Professions-ChatIcon-Quality-Tier2:14:14|a"
@@ -426,15 +487,16 @@ for i=1,16 do
     assert(row.badgeString.point[4]==panel.item1.badgeString.point[4] and row.badgeString:GetWidth()==panel.item1.badgeString:GetWidth(),"Recommendation badges share a measured column")
     assert(row.itemString.point[4]==panel.item1.itemString.point[4],"Names start in the same place after differently sized badges")
 end
-assert(enchantPanel.enchantState=="match" and enchantPanel.tex.vertexColor[1]==0.25,"Matching enchant uses the recommendation green")
+assert(enchantPanel.enchantState=="match" and enchantPanel.tex.vertexColor[1]==0.25 and enchantPanel.tex.vertexColor[2]==1,"Matching enchant uses the recommendation green")
 inventory.player[16]=itemLink(102):gsub("item:102:0:","item:102:9002:")
 ShowInspectItemListFrame("player",parent,321,321)
-assert(enchantPanel.enchantState=="mismatch" and enchantPanel.tex.vertexColor[1]==1 and enchantPanel.tex.vertexColor[2]==0.3,"Wrong enchant uses the recommendation red")
+assert(enchantPanel.enchantState=="mismatch" and enchantPanel.tex.vertexColor[1]==1 and enchantPanel.tex.vertexColor[2]==0.85 and enchantPanel.tex.vertexColor[3]==0.2,"Wrong enchant uses the yellow warning star")
 inventory.player[16]=itemLink(102)
 ShowInspectItemListFrame("player",parent,321,321)
-assert(enchantPanel:IsShown() and enchantPanel.enchantState=="mismatch","Missing recommended enchant still displays a red star")
+assert(enchantPanel:IsShown() and enchantPanel.enchantState=="missing" and enchantPanel.tex.vertexColor[1]==1 and enchantPanel.tex.vertexColor[2]==0.3 and enchantPanel.tex.vertexColor[3]==0.3,"Unenchanted gear still displays a red star")
+GameTooltip.lines={}
 enchantPanel.scripts.OnEnter(enchantPanel)
-assert(GameTooltip.lines[1]==recommendations.L.enchant and GameTooltip.lines[3]==recommendations.L.missingEnchant,"Star tooltip explains a missing enchant")
+assert(GameTooltip.lines[1]==recommendations.L.enchant and GameTooltip.lines[2]==recommendations.L.missingEnchant and GameTooltip.lines[3]==" ","Star tooltip explains an unenchanted item without the unavailable message")
 other=ShowInspectItemListFrame("target",otherParent,321,321)
 recommendations.data=playerData
 assert(other.item1.badgeString.text=="[TOP|cff00e6e61|r]" and other.item1.enchantFrame.enchant.enchantID==7777,"Inspected unit uses its own specialization, independent of the recommendation owner")
@@ -451,12 +513,23 @@ assert(not panel.item1.badgeString.text:find("N/R",1,true),"A slot without ranki
 inventory.player[16]=itemLink(102):gsub("item:102:0:","item:102:9002:")
 ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.item15.badgeString.text=="[BIS]" and panel.item15.badgeString.textColor[2]==1,"Replacing an unlisted item restores its ranked badge and color")
+local threeDigitLevelWidth=panel.item1.levelString:GetWidth()
 equipment[102].level=1001
 ShowInspectItemListFrame("player",parent,321,1001)
-assert(panel.item15.levelDigits[4]:IsShown() and panel.item15.levelDigits[4].text=="1" and panel.item15.levelDigits[1].text=="1","Larger item levels expand the shared number column")
+assert(panel.item15.levelString.text=="1001" and panel.item15.levelString:GetWidth()==threeDigitLevelWidth,
+    "Narrow proportional digits fit the existing shared column without being split into cells")
+assert(panel.item15.badgeString.point[4]>=panel.item15.levelString.point[4]+panel.item15.levelString:GetWidth()+2,
+    "The recommendation column stays clear of a four-digit level")
+equipment[102].level=9999
+ShowInspectItemListFrame("player",parent,321,9999)
+assert(panel.item15.levelString.text=="9999" and panel.item15.levelString:GetWidth()>threeDigitLevelWidth,
+    "Wider four-digit values expand the shared continuous-number column")
+assert(panel.item15.badgeString.point[4]>=panel.item15.levelString.point[4]+panel.item15.levelString:GetWidth()+2,
+    "The recommendation column follows an expanded four-digit level")
 equipment[102].level=331
 ShowInspectItemListFrame("player",parent,321,331)
-assert(not panel.item15.levelDigits[4]:IsShown(),"Extra digit cells clear when the column shrinks")
+assert(panel.item15.levelString.text=="331" and panel.item1.levelString:GetWidth()==threeDigitLevelWidth,
+    "The continuous level column returns to its three-digit width")
 QFXGearData=nil
 recommendations:RefreshSidebars()
 assert(panel.item15.badgeString.text=="" and enchantPanel.enchantState=="unknown","Missing recommendation data clears stale badges without false red stars")
@@ -466,10 +539,141 @@ local old=panel.xicon1 and panel.xicon1.itemLink
 event:event("SOCKET_INFO_UPDATE")
 assert(not HasTask(panel.gemTaskKey),"No socket task starts in combat")
 combat=false
-QFXGearBriefDB.ShowGemAndEnchant=false
+QFXGearBriefDB.CharacterListGems, QFXGearBriefDB.CharacterListEnchants=false,false
 ShowInspectItemListFrame("player",parent,321,321)
 assert(not panel.xicon1:IsShown(),"Disabled socket setting clears gems")
 assert(not enchantPanel:IsShown(),"Disabled gem/enchant setting clears enchant labels")
+local originalName, nameSize = panel.title:GetFont()
+local originalItem, itemSize = panel.item1.itemString:GetFont()
+ChatFontNormal = {GetFont=function() return "chat.ttf" end}
+local media = LibStub:NewLibrary("LibSharedMedia-3.0",1)
+function media:Fetch(_, key) if key=="Test Font" then return "test.ttf" end end
+QFXGearBriefDB.InspectNameFont = "ChatFontNormal"
+QFXGearBriefDB.InspectItemFont = "Test Font"
+event:trigger("INSPECT_FONTS_CHANGED")
+assert(panel.title.font=="chat.ttf" and panel.item1.itemString.font=="test.ttf"
+    and panel.item15.itemString.font=="test.ttf" and panel.title.fontSize==nameSize
+    and panel.item1.itemString.fontSize==itemSize)
+assert(panel.item1.levelString:GetFont()==originalItem, "item font must not change levels")
+combat=true
+QFXGearBriefDB.InspectNameFont="default"
+QFXGearBriefDB.InspectItemFont="Missing font"
+event:trigger("INSPECT_FONTS_CHANGED")
+assert(panel.title.font=="chat.ttf")
+combat=false
+event:event("PLAYER_REGEN_ENABLED")
+assert(panel.title:GetFont()==originalName and panel.item1.itemString:GetFont()==originalItem)
+-- Toggle through Options.lua with both paper dolls already on screen.
+for _,key in ipairs({"ITEM_MOD_INTELLECT_SHORT","ITEM_MOD_STRENGTH_SHORT","ITEM_MOD_AGILITY_SHORT",
+    "ITEM_MOD_STAMINA_SHORT","STAT_HASTE","STAT_MASTERY","STAT_CRITICAL_STRIKE","STAT_VERSATILITY",
+    "STAT_AVOIDANCE","STAT_SPEED","STAT_LIFESTEAL","LEVEL","STAT_AVERAGE_ITEM_LEVEL","HEALTH"}) do _G[key]=key end
+function UnitHealthMax() return 1234 end
+function AbbreviateLargeNumbers(n) return tostring(n) end
+function UnitStat() return 0,500 end
+function methods:SetBlendMode() end
+function methods:SetFontObject() end
+function methods:GetFontObject() return "stock.ttf" end
+function methods:SetParent(parent) self.parent=parent end
+function methods:SetShown(value) self.shown=value end
+assert(loadfile("InspectUnitStats.lua"))("QFXGearBrief",ns)
+SlashCmdList = {}
+assert(loadfile("Options.lua"))("QFXGearBrief",ns)
+event:event("VARIABLES_LOADED")
+function itemInfo:GetUnitItemLevel() return 0,321 end
+InspectFrame=CreateFrame("Frame")
+InspectFrame.unit="target"
+ns.SetSetting("ShowCharacterItemSheet",false)
+ns.SetSetting("ShowCharacterItemSheet",true)
+local character=PaperDollFrame.inspectFrame
+assert(character and character:IsShown())
+ns.SetSetting("ShowCharacterItemSheet",false)
+assert(not character:IsShown())
+ns.SetSetting("ShowCharacterItemSheet",true)
+assert(character:IsShown() and character==PaperDollFrame.inspectFrame)
+ns.SetSetting("ShowInspectItemSheet",false)
+ns.SetSetting("ShowInspectItemSheet",true)
+local target=InspectFrame.inspectFrame
+assert(target and target:IsShown())
+ns.SetSetting("ShowInspectAngularBorder",true)
+if not useSkin then assert(target.backdrop.edgeSize==1 and character.backdrop.edgeSize==1) end
+ns.SetSetting("ShowInspectAngularBorder",false)
+if not useSkin then assert(target.backdrop.edgeSize==16 and character.backdrop.edgeSize==16) end
+ns.SetSetting("ShowInspectColoredLabel",false)
+assert(target.item16.label.text.textColor[1]==0)
+ns.SetSetting("ShowInspectColoredLabel",true)
+assert(target.item16.label.text.textColor[1]==0.5)
+ns.SetSetting("ShowUpgradeInfo",true)
+assert(character.item2.itemString.text:find("[Myth]",1,true))
+ns.SetSetting("ShowUpgradeInfo",false)
+assert(not character.item2.itemString.text:find("[Myth]",1,true))
+ns.SetSetting("ShowInspectItemSetSummary",false)
+assert(not character.setSummary:IsShown())
+ns.SetSetting("ShowInspectItemSetSummary",true)
+assert(character.setSummary:IsShown() and character.setSummary.text=="Test set (1/2)")
+ns.SetSetting("ShowItemStats",true)
+assert(target.statsFrame:IsShown() and target.expandButton:IsShown() and not character.statsFrame)
+ns.SetSetting("ShowItemStats",false)
+assert(not target.statsFrame:IsShown() and not target.expandButton:IsShown())
+ns.SetSetting("ShowItemStats",true)
+assert(target.statsFrame:IsShown())
+local col=target.rowLayout.levelWidth
+ns.SetSetting("EnableItemLevelInspect",false)
+assert(target.item1.levelString:IsShown())
+ns.SetSetting("InspectListLevel",false)
+assert(not target.item1.levelString:IsShown() and target.rowLayout.levelWidth==0 and character.item1.levelString:IsShown())
+ns.SetSetting("InspectListLevel",true)
+assert(target.item1.levelString:IsShown() and target.rowLayout.levelWidth==col and col>0)
+ns.SetSetting("ShowOwnFrameWhenInspecting",true)
+assert(target.inspectFrame:IsShown() and target.statsFrame:GetParent()==target.inspectFrame)
+ns.SetSetting("ShowOwnFrameWhenInspecting",false)
+assert(not target.inspectFrame:IsShown() and character:IsShown() and target.statsFrame:GetParent()==target)
+ns.SetSetting("ShowInspectItemSheet",false)
+assert(not target:IsShown() and character:IsShown())
+ns.SetSetting("ShowInspectItemSheet",true)
+assert(target:IsShown() and not target.inspectFrame:IsShown())
+inventory.player[1]=itemLink(100,"201:202:0:0"):gsub("item:100:0:", "item:100:9001:")
+inventory.target[1]=inventory.player[1]
+ns.SetSetting("CharacterListGems",true)
+ns.SetSetting("CharacterListEnchants",true)
+local star=character.item1.enchantFrame
+assert(character.xicon1:IsShown() and star:IsShown() and target.xicon1:IsShown())
+assert(star.point[2]==character.xicon2)
+ns.SetSetting("CharacterListGems",false)
+assert(not character.xicon1:IsShown() and target.xicon1:IsShown())
+assert(star:IsShown() and star.point[2]==character.item1.itemString)
+ns.SetSetting("InspectListEnchants",false)
+assert(star:IsShown() and not target.item1.enchantFrame:IsShown())
+ns.SetSetting("EnableEnchants",false)
+assert(not star:IsShown() and target.xicon1:IsShown())
+ns.SetSetting("EnableGems",false)
+assert(not target.xicon1:IsShown())
+ns.SetSetting("EnableEnchants",true)
+ns.SetSetting("EnableGems",true)
+assert(star:IsShown() and not character.xicon1:IsShown() and target.xicon1:IsShown()
+    and not target.item1.enchantFrame:IsShown())
+ns.SetSetting("EnableItemLevel",false)
+assert(not character.item1.levelString:IsShown() and not target.item1.levelString:IsShown())
+assert(target.statsFrame.stat2.Label.text==HEALTH)
+assert(star:IsShown() and target.xicon1:IsShown())
+ns.SetSetting("CharacterListLevel",false)
+ns.SetSetting("EnableItemLevel",true)
+assert(not character.item1.levelString:IsShown() and target.item1.levelString:IsShown())
+assert(target.statsFrame.stat2.Label.text==STAT_AVERAGE_ITEM_LEVEL)
+ns.SetSetting("ShowUpgradeInfo",true)
+ns.SetSetting("EnableUpgradeProgress",false)
+assert(not character.item2.itemString.text:find("[Myth]",1,true))
+ns.SetSetting("EnableUpgradeProgress",true)
+assert(character.item2.itemString.text:find("[Myth]",1,true))
+ns.SetSetting("EnableGearLists",false)
+assert(not character:IsShown() and not target:IsShown())
+ns.SetSetting("EnableGearLists",true)
+assert(character:IsShown() and target:IsShown() and not character.xicon1:IsShown() and star:IsShown())
+combat=true
+ns.SetSetting("ShowCharacterItemSheet",false)
+assert(character:IsShown())
+combat=false
+event:event("PLAYER_REGEN_ENABLED")
+assert(not character:IsShown())
 local secretValue={}
 function issecretvalue(value) return rawequal(value,secretValue) end
 UnitName=function() return secretValue end

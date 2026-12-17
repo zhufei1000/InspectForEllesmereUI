@@ -32,6 +32,8 @@ def verify(path):
             for line in archive.read(toc).decode("utf-8-sig").splitlines():
                 if line.strip() and not line.startswith("#"):
                     visit(posixpath.normpath(posixpath.join(root,line.strip().replace("\\","/"))))
+        unreferenced = sorted(name for name in names - checked if name.lower().endswith((".lua", ".xml")))
+        assert not unreferenced, f"Scripts outside TOC/XML load order: {unreferenced}"
         print(f"PASS {path.name}: {len(tocs)} addon roots, {len(names)} files; TOC/XML closure and clean payload")
 
 

@@ -156,6 +156,7 @@ local function ApplyFonts()
     for fontString, role in pairs(fonts) do
         ApplyFont(fontString, role)
     end
+    if ns.InspectSkinFontsChanged then ns.InspectSkinFontsChanged() end
 end
 
 --皮膚就緒（例如會話中途開啟 EUI 皮膚）時補刷已創建窗口

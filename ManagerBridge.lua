@@ -66,102 +66,143 @@ local definition
 
 function ns.GetSettingsDefinition(context)
     if definition then return definition end
-    definition = { external = true, tabs = {
-        { key = "itemlevel", title = Text("Item level", "物品等级", "物品等級"), build = function(page)
-            local levelOn = function() return Get("EnableItemLevel") end
-            local child = { getEnabled = levelOn }
-            local s = page:NewSection(Text("Item level", "物品等级", "物品等級"))
-            s:Check(L.EnableItemLevel or "EnableItemLevel", levelOn,
-                function(on) Set("EnableItemLevel", on) end)
-            s:Check(L.ShowColoredItemLevelString or "ShowColoredItemLevelString",
-                function() return Get("ShowColoredItemLevelString") end,
-                function(on) Set("ShowColoredItemLevelString", on) end, nil, child)
-            s:Check(L.ShowItemSlotString or "ShowItemSlotString",
-                function() return Get("ShowItemSlotString") end,
-                function(on) Set("ShowItemSlotString", on) end, nil, child)
-            s:Check(L.Other or "Other",
-                function() return Get("EnableItemLevelOther") end,
-                function(on) Set("EnableItemLevelOther", on) end, nil, child)
-            s:Check(L.AltEquipment or "AltEquipment",
-                function() return Get("EnableItemLevelAltEquipment") end,
-                function(on) Set("EnableItemLevelAltEquipment", on) end, nil, child)
-            s:Check(L.GuildNews or "GuildNews",
-                function() return Get("EnableItemLevelGuildNews") end,
-                function(on) Set("EnableItemLevelGuildNews", on) end, nil, child)
+    local function section(page, en, cn, tw)
+        return page:NewSection(Text(en, cn, tw))
+    end
+    local locationLabels = {
+        EnableItemLevelOther = L.Other,
+        EnableItemLevelAltEquipment = L.AltEquipment,
+        EnableItemLevelGuildNews = L.GuildNews,
+    }
+    local function check(s, key, tip, options)
+        local label = locationLabels[key] or L[key]
+        s:Check(label or key, function() return Get(key) end,
+            function(on) Set(key, on) end, tip, options)
+    end
+    local function dropdown(s, key, choices, tip, options)
+        s:Dropdown(L[key] or key, function() return Get(key) end,
+            function(value) Set(key, value) end, choices, nil, nil,
+            options and {getEnabled = options.getEnabled, note = tip} or nil)
+    end
+    local function requires(key, extra)
+        return {getEnabled = function() return Get(key) == true and (not extra or extra()) end}
+    end
+    local level = requires("EnableItemLevel")
+    local lists = requires("EnableGearLists")
+    local inspected = requires("EnableGearLists", function() return Get("ShowInspectItemSheet") end)
+    local mouse = requires("EnableItemLevel", function() return Get("EnableMouseItemLevel") end)
+    local sizes = {}
+    for size = 8, 20 do sizes[#sizes+1] = {value = size, text = tostring(size)} end
+    local anchors = {{value = "DEFAULT", text = Text("Use default", "跟随通用", "跟隨通用")}}
+    for _, entry in ipairs(GetAnchorOptions()) do anchors[#anchors+1] = entry end
+
+    local tabs = {}
+    local function tab(key, title, master, build)
+        tabs[#tabs+1] = {key = key, title = title, master = master, build = build}
+    end
+    tab("quick", Text("General", "常用", "常用"), nil, function(page)
+        local s = section(page, "Display switches", "显示总开关", "顯示總開關")
+        for _, feature in ipairs(tabs) do
+            if feature.master then check(s, feature.master, nil, {destination = feature.key}) end
+        end
+        page:AddSection(s)
+    end)
+    tab("itemlevel", Text("Item levels", "装等", "裝等"), "EnableItemLevel", function(page)
+        local s = section(page, "Default icon style", "图标通用样式", "圖示通用樣式")
+        dropdown(s, "ItemLevelAnchorPoint", GetAnchorOptions(), nil, level)
+        dropdown(s, "ItemLevelFontSize", sizes, nil, level)
+        check(s, "ShowColoredItemLevelString", L.ItemLevelTrackColorTip, level)
+        check(s, "ShowItemSlotString", L.SlotTip, level)
+        page:AddSection(s)
+
+        s = section(page, "Character and inspect icons", "角色与观察装备栏", "角色與觀察裝備欄")
+        check(s, "EnableItemLevelPaperDoll", nil, level)
+        check(s, "PaperDollItemLevelOutsideString", L.PaperDollOutsideTip,
+            requires("EnableItemLevel", function() return Get("EnableItemLevelPaperDoll") end))
+        dropdown(s, "PaperDollLevelPoint", anchors, nil, requires("EnableItemLevel", function()
+            return Get("EnableItemLevelPaperDoll") and not Get("PaperDollItemLevelOutsideString")
+        end))
+        check(s, "EnableItemLevelInspect", L.InspectLevelTip, level)
+        page:AddSection(s)
+
+        s = section(page, "Gear lists", "装备清单", "裝備清單")
+        check(s, "CharacterListLevel", L.ListHint, level)
+        check(s, "InspectListLevel", L.ListHint, level)
+        page:AddSection(s)
+
+        s = section(page, "Bags and banks", "背包与银行", "背包與銀行")
+        for _, key in ipairs({"EnableItemLevelBag", "EnableItemLevelBank", "EnableItemLevelGuildBank"}) do
+            check(s, key, nil, level)
+        end
+        page:AddSection(s)
+
+        s = section(page, "Other windows and links", "其他窗口与物品链接", "其他視窗與物品連結")
+        for _, key in ipairs({"EnableItemLevelMerchant", "EnableItemLevelTrade", "EnableItemLevelLoot",
+            "EnableItemLevelAuction", "EnableItemLevelAltEquipment", "EnableItemLevelOther",
+            "EnableItemLevelGuildNews", "EnableItemLevelChat"}) do
+            local link = key == "EnableItemLevelChat" or key == "EnableItemLevelGuildNews"
+            check(s, key, link and L.NewLinksTip or nil, level)
+        end
+        page:AddSection(s)
+
+        s = section(page, "Player tooltips", "玩家鼠标提示", "玩家滑鼠提示")
+        check(s, "EnableMouseItemLevel", L.MouseRefreshTip, level)
+        check(s, "EnableMouseSpecialization", L.MouseRefreshTip, mouse)
+        check(s, "EnableMouseWeaponLevel", L.MouseRefreshTip, mouse)
+        page:AddSection(s)
+    end)
+    tab("durability", Text("Durability", "耐久", "耐久"), "ShowGearDurability", function(page)
+        local s = section(page, "Character gear", "角色装备栏", "角色裝備欄")
+        dropdown(s, "GearDurabilityAnchorPoint", GetAnchorOptions(), L.GearDurabilityTip, requires("ShowGearDurability"))
+        page:AddSection(s)
+    end)
+    local function detail(key, title, master, paperKey, tip, ownKey, targetKey)
+        local child = requires(master)
+        tab(key, title, master, function(page)
+            local s = section(page, "Character gear", "角色装备栏", "角色裝備欄")
+            check(s, paperKey, tip, child)
             page:AddSection(s)
-        end },
-        { key = "panel", title = Text("Inspect panel", "观察面板", "觀察面板"), build = function(page)
-            local sheetOn = function() return Get("ShowInspectItemSheet") end
-            local child = { getEnabled = sheetOn }
-            local s = page:NewSection(Text("Inspect panel", "观察面板", "觀察面板"))
-            s:Check(L.ShowInspectAngularBorder or "ShowInspectAngularBorder",
-                function() return Get("ShowInspectAngularBorder") end,
-                function(on) Set("ShowInspectAngularBorder", on) end)
-            s:Check(L.ShowInspectColoredLabel or "ShowInspectColoredLabel",
-                function() return Get("ShowInspectColoredLabel") end,
-                function(on) Set("ShowInspectColoredLabel", on) end)
-            s:Check(L.ShowCharacterItemSheet or "ShowCharacterItemSheet",
-                function() return Get("ShowCharacterItemSheet") end,
-                function(on) Set("ShowCharacterItemSheet", on) end)
-            s:Check(L.ShowInspectItemSheet or "ShowInspectItemSheet", sheetOn,
-                function(on) Set("ShowInspectItemSheet", on) end)
-            s:Check(L.ShowOwnFrameWhenInspecting or "ShowOwnFrameWhenInspecting",
-                function() return Get("ShowOwnFrameWhenInspecting") end,
-                function(on) Set("ShowOwnFrameWhenInspecting", on) end, nil, child)
-            s:Check(L.ShowItemStats or "ShowItemStats",
-                function() return Get("ShowItemStats") end,
-                function(on) Set("ShowItemStats", on) end, nil, child)
-            s:Check(L.ShowUpgradeInfo or "ShowUpgradeInfo",
-                function() return Get("ShowUpgradeInfo") end,
-                function(on) Set("ShowUpgradeInfo", on) end, nil, child)
-            s:Check(L.ShowInspectItemSetSummary or "ShowInspectItemSetSummary",
-                function() return Get("ShowInspectItemSetSummary") end,
-                function(on) Set("ShowInspectItemSetSummary", on) end, nil, child)
+            s = section(page, "Gear lists", "装备清单", "裝備清單")
+            check(s, ownKey, L.ListHint, child)
+            check(s, targetKey, L.ListHint, child)
             page:AddSection(s)
-        end },
-        { key = "gear", title = Text("Gear info", "装备信息", "裝備資訊"), build = function(page)
-            local s = page:NewSection(Text("Gear info", "装备信息", "裝備資訊"))
-            s:Check(L.ShowGemAndEnchant or "ShowGemAndEnchant",
-                function() return Get("ShowGemAndEnchant") end,
-                function(on) Set("ShowGemAndEnchant", on) end)
-            s:Check(L.ShowGearDurability or "ShowGearDurability",
-                function() return Get("ShowGearDurability") end,
-                function(on) Set("ShowGearDurability", on) end)
-            s:Dropdown(L.GearDurabilityAnchorPoint or "GearDurabilityAnchorPoint",
-                function() return Get("GearDurabilityAnchorPoint") end,
-                function(value) Set("GearDurabilityAnchorPoint", value) end, GetAnchorOptions())
-            if (GetLocale and GetLocale():sub(1, 2) == "zh") then
-                s:Check(L.ShowPluginGreenState or "ShowPluginGreenState",
-                    function() return Get("ShowPluginGreenState") end,
-                    function(on) Set("ShowPluginGreenState", on) end)
-            end
-            page:AddSection(s)
-        end },
-    } }
+        end)
+    end
+    detail("progress", Text("Upgrade progress", "升级进度", "升級進度"), "EnableUpgradeProgress",
+        "PaperDollOutsideTrack", L.PaperDollTrackModeTip, "ShowUpgradeInfo", "InspectListTrack")
+    detail("enchants", Text("Enchants", "附魔", "附魔"), "EnableEnchants",
+        "PaperDollEnchant", L.PaperDollEnchantTip, "CharacterListEnchants", "InspectListEnchants")
+    detail("gems", Text("Gems", "宝石", "寶石"), "EnableGems",
+        "PaperDollSockets", L.PaperDollSocketsTip, "CharacterListGems", "InspectListGems")
+    tab("panel", Text("Gear lists", "装备清单", "裝備清單"), "EnableGearLists", function(page)
+        local s = section(page, "Character and inspect panels", "角色与观察面板", "角色與觀察面板")
+        check(s, "ShowCharacterItemSheet", L.CharacterSheetTip, lists)
+        check(s, "ShowInspectItemSheet", nil, lists)
+        check(s, "ShowOwnFrameWhenInspecting", nil, inspected)
+        check(s, "ShowItemStats", L.StatsTip, inspected)
+        page:AddSection(s)
+
+        s = section(page, "Contents and appearance", "清单内容与外观", "清單內容與外觀")
+        check(s, "ShowInspectItemSetSummary", nil, lists)
+        if GetLocale():sub(1, 2) == "zh" then check(s, "ShowPluginGreenState", nil, lists) end
+        if not (ns.Skin and ns.Skin.IsEnabled()) then check(s, "ShowInspectAngularBorder", nil, lists) end
+        check(s, "ShowInspectColoredLabel", L.LabelTip, requires("EnableGearLists", function()
+            return GetLocale():sub(1, 2) ~= "zh" or not Get("ShowPluginGreenState")
+        end))
+        page:AddSection(s)
+
+        s = section(page, "Fonts", "字体", "字型")
+        local fonts = ns.InspectFontChoices()
+        dropdown(s, "InspectNameFont", fonts, nil, lists)
+        dropdown(s, "InspectItemFont", fonts, nil, lists)
+        page:AddSection(s)
+    end)
+    definition = {external = true, tabs = tabs}
     return definition
 end
 
--- 斜杠命令接管：管理中心可用时打开右侧扩展栏，否则保留原设置窗口。
-local nativeSlash = SlashCmdList and (SlashCmdList.QFXGearBrief or SlashCmdList.InspectForEllesmereUI)
-if type(nativeSlash) == "function" then
-    local routedSlash = function(msg, editbox)
-        if not (msg and msg:find("%S")) and ns.TryOpenManager() then return end
-        return nativeSlash(msg, editbox)
-    end
-    SlashCmdList.QFXGearBrief = routedSlash
-    -- Register the legacy command-table key on old handler stubs as well;
-    -- Options.lua points both names at the same native function.
-    SlashCmdList.InspectForEllesmereUI = routedSlash
+-- Keep the manager launcher independent of slash routing.
+function ns.OpenNativeSettings(key)
+    if not ns.OpenSettingsWindow then return false end
+    return ns.OpenSettingsWindow(key)
 end
-
--- 显式原生入口：适配器只做启动器时直接打开原设置窗口。
-function ns.OpenNativeSettings()
-    if type(nativeSlash) == "function" then
-        local ok = pcall(nativeSlash, "", nil)
-        if ok then return true end
-    end
-    if ns.SettingsFrame then ns.SettingsFrame:Show(); return true end
-    return false
-end
-
--- 游戏设置分类保持原生显示；管理中心只提供启动入口，不隐藏原设置页。

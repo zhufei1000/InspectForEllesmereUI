@@ -8,6 +8,20 @@
 
 ## 功能概览 / Features
 
+### 装等与鼠标提示
+
+- 输入 `/gearbrief` 打开独立设置窗口。“常用”集中管理装等、耐久、升级进度、附魔、宝石、装备清单六个总开关。关闭某项会保留其详细设置。点击“详细设置”或左侧分类选择显示位置。点击作者上方的复制图标，按 Ctrl+C 复制打开配置的命令。
+- “装等”集中设置角色与观察面板、装备清单、背包与银行、其他窗口、聊天和玩家鼠标提示。图标文字支持九个位置、8–20 号字和按品质着色。角色图标内的装等位置可跟随通用设置，也可单独指定。
+- “升级进度”“附魔”“宝石”分别控制角色装备栏、自己的清单与观察对象清单。关闭装等后，角色图标旁仍可显示这些信息。
+- 关闭“物品等级按品质着色”时，图标装等按升级轨道着色。探索者为灰色、冒险者为白色、老兵为绿色、勇士为蓝色、英雄为粉紫色、神话为橙色。可识别的制造纹章也使用对应颜色，其余装备显示白色，无需安装 EUI。
+- “角色装等显示在图标外侧”默认关闭。开启后，第一行从装备图标向外依次显示升级进度、装等和宝石插槽。进度和装等字号相同，左栏显示 `[3/6]311`，右栏显示 `311[3/6]`。两种布局共用“在图标外显示升级进度”，进度始终在图标旁。第二行显示精简附魔。悬停宝石或附魔可查看详情，无法匹配附魔物品时显示原装备和附魔文字。适用部位缺少附魔时显示红色“无附魔”。只有一行时垂直居中，主副手文字整体下移。关闭外侧模式后，装等回到图标内，升级进度和附魔显示在旁边。
+- “装备清单”中的“玩家名称字体”和“装备名称字体”分别控制自己和观察对象装备列表的标题、装备名称。可选择客户端可用的内置字体及 LibSharedMedia 注册字体，选择默认字体可恢复当前界面样式。
+- 新增图标默认开启。使用其他装等插件时，可手动关闭重复的位置。背包提升箭头独立工作。拍卖行只增强物品详情图标，搜索列表沿用游戏自带的装等列。
+- “在物品图标上显示部位名称”用于背包、银行、商店和交易等装备图标。部位名与装等上下错开，角色和观察面板的固定槽位不重复标注。
+- “在角色面板右侧显示装备清单”控制自己的装备清单及其推荐入口。“观察时对比双方装备属性”需要先开启观察对象清单，只在观察其他玩家时显示。“装等”中可分别设置观察图标与目标清单的装等列，系统和其他插件的数字独立显示。
+- 这些设置不需要重载界面。聊天改动对新消息生效，公会新闻在刷新列表时生效，鼠标提示在下次指向玩家时更新。EllesmereUI 接管侧栏边框时隐藏原生直角边框选项。
+- 聊天链接和“鼠标指向玩家”默认关闭。聊天只改变本地新消息的显示。鼠标提示显示平均装等，括号内为主副手较高装等，右侧为专精，后两项可分别关闭。战斗中或正在手动观察时不会主动发起鼠标观察。
+
 ### 装备检视与观察
 
 - 角色面板与观察面板显示自己的或可观察玩家的装等总览、逐部位装备列表、宝石图标与附魔信息、耐久度。
@@ -48,11 +62,19 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `/gearbrief`、`/qfxgearbrief` | 打开 QFX GearBrief 设置；安装并识别 QFX 插件管理中心时打开对应管理页 |
+| `/gearbrief`、`/qfxgearbrief` | 打开独立设置窗口，保留本次登录期间上次查看的分页 |
+| `/gearbrief quick` | 常用总开关 |
+| `/gearbrief itemlevel`、`/gearbrief durability` | 装等、耐久 |
+| `/gearbrief progress`、`/gearbrief enchants`、`/gearbrief gems` | 升级进度、附魔、宝石 |
+| `/gearbrief panel`、`/gearbrief upgrades` | 装备清单、背包提升 |
+| `/gearbrief character`、`/gearbrief mouse` | 兼容旧命令，进入装等页的角色或玩家鼠标提示设置 |
+| `/gearbrief manager` | 打开管理中心对应页，未安装时回到独立设置窗口 |
 | `/gearbrief threshold N`、`/qfxgearbrief threshold N` | 设置加权副属性比较容差（0–100） |
 | `/ifeui`、`/inspectforellesmereui` | 兼容旧命令，与上面使用同一处理逻辑，同样支持 `threshold N` |
 
-不带参数时会优先尝试打开 QFX 插件管理中心的新键 `QFXGearBrief`；旧版管理中心或旧适配只识别旧键时回退到 `InspectForEllesmereUI`，仍不可用则打开游戏原生设置页。公开桥接表为 `_G.QFXGearBriefManagerAPI`，并保留 `_G.InspectForEllesmereUIManagerAPI` 兼容别名；`QFXAddonManagerAPI` 名称保持不变。
+游戏设置里的 QFX GearBrief 分类和管理中心入口都可以打开独立窗口。拖动窗口标题可调整位置，按 Esc 关闭。战斗中窗口只读，脱战自动恢复。“背包提升”页的阈值按角色保存，其他显示开关沿用账号设置。
+
+公开桥接表为 `_G.QFXGearBriefManagerAPI`，并保留 `_G.InspectForEllesmereUIManagerAPI` 兼容别名；`QFXAddonManagerAPI` 名称保持不变。
 
 ### 存档与旧版迁移
 
@@ -98,6 +120,7 @@ python -X utf8 tools/local_data/build_data.py --version 1.0.0
 ```
 
 - 解析输入与输出可用 `--input-dir`、`--output-dir`、`--page-index`、`--manifest` 覆盖；默认解析到 `out/auto/<stem>.intermediate.json` 与 `parse_summary.json`。中间记录和构建报告不记录来源或链接字段。
+- 内置推荐数据按专精和模式分别展开，最多缓存最近使用的 4 个组合。通过 `GetRecommendation` 读取已移出缓存的记录时会重新加载。相同掉落来源共用只读数据，请勿直接修改。
 - 懒加载构建输出 `tools/local_data/out/lazy/GearData/{core.lua,sources.lua,spec_*.lua}` 与 `toc_lines.txt`；内置数据目录和 TOC 中的 `GearData\...` 引用保持为 `GearData/`。嵌入数据的全局命名空间为 `QFXGearBriefDataNS`。
 - 单文件自包含数据插件为 `QFXGearBriefData`（目录、TOC、Lua 文件与全局名一致），默认输出 `tools/local_data/out/single/QFXGearBriefData/`，对外仍提供 `QFXGearData` 与 `QFXConsumableData` 两个数据 provider；`--single` 可用 `--install <AddOnsDir>` 安装。分体数据包输出到 `tools/local_data/out/addons/QFXGearData/`、`QFXConsumableData/` 及各 `QFXGearData_<spec>_<tag>/`、`QFXConsumableData_<spec>_<tag>/`，整包为 `dist/QFXGearBrief_RecommendationData_<version>.zip`。数据包标题不带 internal test 后缀，manifest 为 `internalTest=false`。主插件内置 `GearData/` 时不要求另装分离数据插件。
 - `.gitignore` 排除 `dist/`、`archive/`、`tools/local_data/` 本地工具与输出、本地凭据和历史备份；仓库只保留插件源码、公共测试/打包脚本与 CI 检查/发布流程。发布前不要提交或上传本地数据页面、工具或历史备份。

@@ -1,3 +1,4 @@
+local _, ns = ...
 
 -------------------------------------
 -- 物品等級顯示
@@ -109,6 +110,7 @@ local function GetItemLevelFrame(self, category)
         self.ItemLevelFrame.levelString:SetTextColor(1, 0.82, 0)
         LibEvent:trigger("ITEMLEVEL_FRAME_CREATED", self.ItemLevelFrame, self)
     end
+    if ns and ns.StyleLevel then ns.StyleLevel(self.ItemLevelFrame.levelString, self.ItemLevelFrame) end
     if (QFXGearBriefDB and QFXGearBriefDB.EnableItemLevel) then
         self.ItemLevelFrame:Show()
         LibEvent:trigger("ITEMLEVEL_FRAME_SHOWN", self.ItemLevelFrame, self, category or "")
@@ -122,10 +124,15 @@ local function GetItemLevelFrame(self, category)
 end
 
 --設置裝等文字
-local function SetItemLevelString(self, text, quality)
+local function SetItemLevelString(self, text, quality, link)
     if (quality and QFXGearBriefDB and QFXGearBriefDB.ShowColoredItemLevelString) then
-        local r, g, b, hex = GetItemQualityColorAPI(quality)
+        local _, _, _, hex = GetItemQualityColorAPI(quality)
         text = format("|c%s%s|r", hex, text)
+    elseif link and text ~= "" and ns and ns.LevelTrack and QFXGearBriefDB and not QFXGearBriefDB.ShowColoredItemLevelString then
+        local hue = ns.LevelTrack(link)
+        self:SetTextColor(hue[1], hue[2], hue[3])
+    else
+        self:SetTextColor(1, 0.82, 0)
     end
     self:SetText(text)
 end
@@ -164,16 +171,21 @@ local function SetItemLevelScheduled(button, ItemLevelFrame, link)
         button    = button,
         onTimeout = function(self)
             --任务超时后清理悬挂状态，避免按钮一直处于待加载标记
-            if self.button.PendingItemLevelLink == self.link then self.button.PendingItemLevelLink = nil end
+            if self.button.IsForbidden and self.button:IsForbidden() then return end
+            if self.button.PendingItemLevelLink == self.link then
+                SetItemLevelString(self.frame.levelString, "")
+                self.button.PendingItemLevelLink, self.button.OrigItemLink = nil, nil
+            end
         end,
         onExecute = function(self)
+            if self.button.IsForbidden and self.button:IsForbidden() then return true end
             if (self.button.PendingItemLevelLink ~= self.link) then
                 return true
             end
             local count, level, _, _, quality, _, _, class, _, _, equipSlot = LibItemInfo:GetItemInfo(self.link)
             if (count == 0) then
-                SetItemLevelString(self.frame.levelString, level > 0 and level or "", quality)
-                SetItemSlotString(self.frame.slotString, class, equipSlot, link)
+                SetItemLevelString(self.frame.levelString, level > 0 and level or "", quality, self.link)
+                SetItemSlotString(self.frame.slotString, class, equipSlot, self.link)
                 self.button.OrigItemLevel = (level and level > 0) and level or ""
                 self.button.OrigItemQuality = quality
                 self.button.OrigItemClass = class
@@ -208,9 +220,14 @@ local function SetItemLevel(self, link, category)
         self.OrigItemEquipSlot = nil
         return
     end
+    -- A pooled button can go A -> uncached B -> A before B finishes.
+    if self.PendingItemLevelLink and self.PendingItemLevelLink ~= link then
+        self.PendingItemLevelLink = nil
+    end
     if (self.OrigItemLink == link) then
         if (self.ItemLevelFrame) then
-            SetItemLevelString(self.ItemLevelFrame.levelString, self.OrigItemLevel, self.OrigItemQuality)
+            GetItemLevelFrame(self, category or self.ItemLevelCategory)
+            SetItemLevelString(self.ItemLevelFrame.levelString, self.OrigItemLevel, self.OrigItemQuality, link)
             SetItemSlotString(self.ItemLevelFrame.slotString, self.OrigItemClass, self.OrigItemEquipSlot, self.OrigItemLink)
         end
         return
@@ -248,7 +265,7 @@ local function SetItemLevel(self, link, category)
         else
             self.PendingItemLevelLink = nil
             if (tonumber(level) == 0) then level = "" end
-            SetItemLevelString(frame.levelString, level, quality)
+            SetItemLevelString(frame.levelString, level, quality, link)
             SetItemSlotString(frame.slotString, class, equipSlot, link)
         end
     else
@@ -261,14 +278,9 @@ local function SetItemLevel(self, link, category)
     self.OrigItemEquipSlot = equipSlot
 end
 
---[[ All ]]
-hooksecurefunc("SetItemButtonQuality", function(self, quality, itemIDOrLink, suppressOverlays, isBound)
-    if (self.ItemLevelCategory or self.isBag) then return end
-    if (QFXGearBriefDB and not QFXGearBriefDB.EnableItemLevelOther) then
-        if (self.ItemLevelFrame) then self.ItemLevelFrame:Hide() end
-        return
-    end
-    
+-- Re-read generic buttons seen while overlays were disabled, including recycled slots.
+local deferredOther = setmetatable({}, {__mode = "k"})
+local function PaintOther(self, itemIDOrLink)
     if (itemIDOrLink) then
         local link
         --Artifact
@@ -289,25 +301,39 @@ hooksecurefunc("SetItemButtonQuality", function(self, quality, itemIDOrLink, sup
             SetItemLevel(self, link)
         --EncounterJournal
         elseif (self.encounterID and self.link) then
-            local itemInfo = GetLootInfoByIndex(self.index)
-            SetItemLevel(self, itemInfo.link or self.link)
+            local itemInfo = GetLootInfoByIndex and self.index and GetLootInfoByIndex(self.index)
+            SetItemLevel(self, itemInfo and itemInfo.link or self.link)
         --EmbeddedItemTooltip
-        elseif (self.Tooltip) then
+        elseif type(self.Tooltip) == "table" and self.Tooltip.GetItem then
             link = select(2, self.Tooltip:GetItem())
             SetItemLevel(self, link)
-        else    --if (string.match(itemIDOrLink,"item:%d+:")) then
+        else
             if (type(itemIDOrLink) == "string") then
                 SetItemLevel(self, itemIDOrLink)
             else
                 SetItemLevel(self, nil)
             end
         end
-    else
-        if (self.ItemLevelFrame) then
-            SetItemLevelString(self.ItemLevelFrame.levelString, "")
-            SetItemSlotString(self.ItemLevelFrame.slotString)
-        end
+    elseif self.ItemLevelFrame then
+        SetItemLevel(self, nil)
     end
+end
+
+hooksecurefunc("SetItemButtonQuality", function(self, quality, itemIDOrLink)
+    if not self or (self.IsForbidden and self:IsForbidden()) then return end
+    deferredOther[self] = nil
+    if issecretvalue and issecretvalue(itemIDOrLink) then itemIDOrLink = nil end
+    if ns and ns.RouteGearButton and ns.RouteGearButton(self, itemIDOrLink, quality) then return end
+    if self.ItemLevelCategory or self.isBag or (self.ItemLevelFrame and not itemLevelButtons[self]) then return end
+    if QFXGearBriefDB and (not QFXGearBriefDB.EnableItemLevel or not QFXGearBriefDB.EnableItemLevelOther) then
+        deferredOther[self] = itemIDOrLink
+        if self.ItemLevelFrame then
+            SetItemLevel(self, nil)
+            self.ItemLevelFrame:Hide()
+        end
+        return
+    end
+    PaintOther(self, itemIDOrLink)
 end)
 
 -- ALT
@@ -326,6 +352,7 @@ if (EquipmentFlyout_DisplayButton) then
             return UnpackLocation(location)
         end
     end
+    local pendingFlyout = setmetatable({}, {__mode = "k"})
     local function SetItemLevelFromItemLocation(button, itemLocation)
         if (not itemLocation) then return false end
         if (C_Item and C_Item.GetItemLink) then
@@ -337,9 +364,14 @@ if (EquipmentFlyout_DisplayButton) then
         end
         if (Item and Item.CreateFromItemLocation) then
             local item = Item:CreateFromItemLocation(itemLocation)
+            if not item or (item.IsItemEmpty and item:IsItemEmpty()) then return false end
+            SetItemLevel(button, nil, "AltEquipment")
+            pendingFlyout[button] = item
             item:ContinueOnItemLoad(function()
-                local link = item:GetItemLink()
-                SetItemLevel(button, link, "AltEquipment")
+                if pendingFlyout[button] ~= item then return end
+                pendingFlyout[button] = nil
+                if button.IsForbidden and button:IsForbidden() then return end
+                SetItemLevel(button, item:GetItemLink(), "AltEquipment")
             end)
             return true
         end
@@ -365,16 +397,17 @@ if (EquipmentFlyout_DisplayButton) then
             end
         end
     end
-    hooksecurefunc("EquipmentFlyout_DisplayButton", function(button, paperDollItemSlot)
+    hooksecurefunc("EquipmentFlyout_DisplayButton", function(button)
+        if button.IsForbidden and button:IsForbidden() then return end
+        pendingFlyout[button] = nil
         local itemLocation = GetItemLocationFromButton(button)
         if (itemLocation and SetItemLevelFromItemLocation(button, itemLocation)) then
             return
         end
         local location = button.location
-        if (not location) then return end
-        local player, bank, bags, voidStorage, slot, bag, tab, voidSlot = TryUnpackLocation(location)
-        if (not player and not bank and not bags and not voidStorage) then return end
-        if (voidStorage) then
+        if not location then return SetItemLevel(button, nil, "AltEquipment") end
+        local player, bank, bags, voidStorage, slot, bag = TryUnpackLocation(location)
+        if voidStorage or not (player or bank or bags) or not slot then
             SetItemLevel(button, nil, "AltEquipment")
         elseif (bags) then
             local link = GetContainerItemLink(bag, slot)
@@ -387,8 +420,10 @@ if (EquipmentFlyout_DisplayButton) then
 end
 
 -- GuildNews
-LibEvent:attachEvent("ADDON_LOADED", function(self, addonName)
-    if (addonName == "Blizzard_Communities" and GuildNewsButton_SetText) then
+local guildNewsHooked
+local function HookGuildNews()
+    if not guildNewsHooked and GuildNewsButton_SetText then
+        guildNewsHooked = true
         local cache, cacheSize, CACHE_LIMIT = {}, 0, 200
         hooksecurefunc("GuildNewsButton_SetText", function(button, text_color, text, text1, text2, ...)
             if (not QFXGearBriefDB or
@@ -396,7 +431,8 @@ LibEvent:attachEvent("ADDON_LOADED", function(self, addonName)
                 not QFXGearBriefDB.EnableItemLevelGuildNews) then
               return
             end
-            if (text2 and type(text2) == "string") then
+            if issecretvalue and (issecretvalue(text) or issecretvalue(text1) or issecretvalue(text2)) then return end
+            if type(text2) == "string" and button and button.text then
                 local link = string.match(text2, "|H(item:%d+:.-)|h.-|h")
                 if (link) then
                     local level = cache[link]
@@ -413,13 +449,19 @@ LibEvent:attachEvent("ADDON_LOADED", function(self, addonName)
                         end
                     end
                     if (level > 0) then
-                        text2 = text2:gsub("(%|Hitem:%d+:.-%|h%[)(.-)(%]%|h)", "%1"..level..":%2%3")
+                        text2 = text2:gsub("(|Hitem:%d+:.-|h%[)(.-)(%]|h)", function(prefix, name, suffix)
+                            return prefix .. level .. ":" .. name .. suffix
+                        end)
                         button.text:SetFormattedText(text, text1, text2, ...)
                     end
                 end
             end
         end)
     end
+end
+HookGuildNews()
+LibEvent:attachEvent("ADDON_LOADED", function(_, name)
+    if name == "Blizzard_Communities" then HookGuildNews() end
 end)
 
 -------------------
@@ -551,12 +593,35 @@ end)
 -------------------
 
 local displayDirty
-local function RefreshItemLevelDisplay()
+local function RefreshItemLevelDisplay(_, changed)
+    if changed and changed ~= "EnableItemLevel" and changed ~= "EnableItemLevelOther"
+        and changed ~= "EnableItemLevelAltEquipment" and changed ~= "ItemLevelFontSize"
+        and changed ~= "ItemLevelAnchorPoint" and changed ~= "ShowColoredItemLevelString"
+        and changed ~= "ShowItemSlotString" then return end
     if InCombatLockdown() then displayDirty = true; return end
     displayDirty = nil
+    local scoped = changed == "EnableItemLevelOther" or changed == "EnableItemLevelAltEquipment"
     for button in pairs(itemLevelButtons) do
-        if button.OrigItemLink and not button.PendingItemLevelLink and not (button.IsForbidden and button:IsForbidden()) then
-            SetItemLevel(button, button.OrigItemLink)
+        if not (button.IsForbidden and button:IsForbidden()) then
+            local category = button.ItemLevelCategory
+            local key = category == "AltEquipment" and "EnableItemLevelAltEquipment" or "EnableItemLevelOther"
+            if not scoped or changed == key then
+                if not QFXGearBriefDB.EnableItemLevel or QFXGearBriefDB[key] == false then
+                    button.ItemLevelFrame:Hide()
+                elseif button.PendingItemLevelLink then
+                    GetItemLevelFrame(button, category)
+                elseif button.OrigItemLink then
+                    SetItemLevel(button, button.OrigItemLink, category)
+                end
+            end
+        end
+    end
+    if QFXGearBriefDB.EnableItemLevel and QFXGearBriefDB.EnableItemLevelOther then
+        for button, link in pairs(deferredOther) do
+            deferredOther[button] = nil
+            if not (button.IsForbidden and button:IsForbidden()) and not button.ItemLevelCategory then
+                PaintOther(button, link)
+            end
         end
     end
 end

@@ -9,14 +9,14 @@ R.slots = {
     {12,FINGER1SLOT}, {13,TRINKET0SLOT}, {14,TRINKET1SLOT}, {15,BACKSLOT}, {16,MAINHANDSLOT}, {17,SECONDARYHANDSLOT},
 }
 
-function R:LoadSpecData(specID)
+function R:LoadSpecData(specID, mode)
     if type(specID) ~= "number" then return end
     local rd = ns.RecommendationData
     if not rd then
         local host = _G.QFXGearBriefDataNS
         rd = host and host.RecommendationData
     end
-    if rd and rd.Load then rd.Load(specID) end
+    if rd and rd.Load then rd.Load(specID, mode) end
 end
 
 function R:GetData(specID, mode)
@@ -24,7 +24,7 @@ function R:GetData(specID, mode)
     local api = _G.QFXGearData
     if not api then return nil, self.L.missing end
     if api.schemaVersion ~= self.schemaVersion or type(api.GetRecommendation) ~= "function" then return nil, self.L.incompatible end
-    self:LoadSpecData(specID)
+    self:LoadSpecData(specID, mode)
     local data, reason = api:GetRecommendation(specID, mode, true)
     if not data then return nil, reason == "combat" and self.L.combat or self.L.unavailable end
     if type(data) ~= "table" or type(data.sampleCount) ~= "number" or type(data.gearSlots) ~= "table" or type(data.statRanges) ~= "table" then return nil, self.L.incompatible end
@@ -35,7 +35,7 @@ end
 function R:GetConsumables(specID, mode, seasonID)
     local api = _G.QFXConsumableData
     if not api or api.schemaVersion ~= self.schemaVersion or type(api.GetRecommendation) ~= "function" then return end
-    self:LoadSpecData(specID)
+    self:LoadSpecData(specID, mode)
     local data = api:GetRecommendation(specID, mode, true)
     if data and data.seasonID == seasonID and (not data.expiresAt or time() <= data.expiresAt) then return data end
 end

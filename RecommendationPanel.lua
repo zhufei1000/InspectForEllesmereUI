@@ -4,6 +4,7 @@ local E = LibStub:GetLibrary("LibEvent.7000")
 local L = R.L
 local centerOffsetY = -16
 local progressLimit = 1.3
+local ENCHANT_STAR_SIZE = 22
 
 local function Text(parent, font, x, y, width)
     local text = parent:CreateFontString(nil, "ARTWORK", font or "GameFontHighlightSmall")
@@ -401,7 +402,7 @@ function R:CreatePanel()
         end)
         extra:SetScript("OnClick",function(self) if self.link and IsShiftKeyDown() then ChatEdit_InsertLink(self.link) end end)
         local star=CreateFrame("Button",nil,panel)
-        star:SetSize(20,20)
+        star:SetSize(ENCHANT_STAR_SIZE,ENCHANT_STAR_SIZE)
         star.tex=star:CreateTexture(nil,"ARTWORK")
         star.tex:SetAllPoints()
         star.tex:SetAtlas("PetJournal-FavoritesIcon")
@@ -441,7 +442,7 @@ function R:CreatePanel()
         R:StopRefresh()
         GameTooltip:Hide()
         for _,stats in ipairs(R.hiddenStats or {}) do
-            if stats:GetParent():IsShown() then stats:Show() end
+            if stats:GetParent():IsShown() and (not QFXGearBriefDB or QFXGearBriefDB.ShowItemStats ~= false) then stats:Show() end
         end
         R.hiddenStats=nil
     end)

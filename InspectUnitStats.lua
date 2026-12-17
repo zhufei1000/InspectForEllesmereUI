@@ -102,7 +102,8 @@ function ShowInspectItemStatsFrame(frame, unit)
     if (not frame.expandButton) then
         local expandButton = CreateFrame("Button", nil, frame)
         expandButton:SetSize(12, 12)
-        expandButton:SetPoint("TOPRIGHT", -5, -5)
+        -- Leave the top-right close button unobstructed.
+        expandButton:SetPoint("TOPRIGHT", -6, -26)
         expandButton:SetNormalTexture("Interface\\Cursor\\Item")
         expandButton:GetNormalTexture():SetTexCoord(12/32, 0, 0, 12/32)
         expandButton:SetScript("OnClick", function(self)
@@ -161,12 +162,14 @@ function ShowInspectItemStatsFrame(frame, unit)
     local _, playerItemLevel  = LibItemInfo:GetUnitItemLevel("player", playerStats)
     local baseInfo = {}
     table.insert(baseInfo, {label = LEVEL, iv = Readable(UnitLevel(unit)) or "-", pv = Readable(UnitLevel("player")) or "-" })
-    table.insert(baseInfo, {label = STAT_AVERAGE_ITEM_LEVEL, iv = format("%.1f",inspectItemLevel), pv = format("%.1f",playerItemLevel) })
+    if not QFXGearBriefDB or QFXGearBriefDB.EnableItemLevel ~= false then
+        table.insert(baseInfo, {label = STAT_AVERAGE_ITEM_LEVEL, iv = format("%.1f",inspectItemLevel), pv = format("%.1f",playerItemLevel) })
+    end
     local inspectHealth, playerHealth = Readable(UnitHealthMax(unit)), Readable(UnitHealthMax("player"))
     table.insert(baseInfo, {label = HEALTH, iv = inspectHealth and AbbreviateLargeNumbers(inspectHealth) or "-", pv = playerHealth and AbbreviateLargeNumbers(playerHealth) or "-" })
     -- Reading inspected mana here can taint the paper doll.
     local index = 1
-    for _, v in pairs(baseInfo) do
+    for _, v in ipairs(baseInfo) do
         local row = EnsureStatRow(index)
         row.Label:SetText(v.label)
         row.Label:SetTextColor(0.2, 1, 1)
@@ -229,8 +232,13 @@ hooksecurefunc("ShowInspectItemListFrame", function(unit, parent, itemLevel, max
         or (frame.IsVisible and not frame:IsVisible()) then return end
     if (unit == "player") then return end
     if (QFXGearBriefDB and not QFXGearBriefDB.ShowItemStats) then
-        if (frame.statsFrame) then frame.statsFrame:Hide() end
+        if frame.expandButton then frame.expandButton:Hide() end
+        if frame.statsFrame then frame.statsFrame:Hide() end
+        frame.statsDisabled = true
         return
     end
+    if frame.expandButton then frame.expandButton:Show() end
+    if frame.statsDisabled and frame.statsFrame then frame.statsFrame:Show() end
+    frame.statsDisabled = nil
     ShowInspectItemStatsFrame(frame, unit)
 end)

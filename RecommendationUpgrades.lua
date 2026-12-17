@@ -182,7 +182,14 @@ end
 
 local function ReadItem(link)
     if not (Item and Item.GetItemInfo and Item.GetItemInfoInstant and Item.GetDetailedItemLevelInfo) then return end
-    local id, _, _, location, _, classID, subclass = Item.GetItemInfoInstant(link)
+    local shared = ns.CachedGearFacts and ns.CachedGearFacts(link)
+    local id, location, classID, subclass
+    if shared and shared.classID and shared.subclass then
+        id, location, classID, subclass = shared.id, shared.slot, shared.classID, shared.subclass
+    else
+        local _, ignored
+        id, _, ignored, location, _, classID, subclass = Item.GetItemInfoInstant(link)
+    end
     id, classID, subclass = C.Number(id), C.Number(classID), C.Number(subclass)
     if not (id and classID and subclass and C.Safe(location)) then return end
     local slots = location and equipSlots[location]
@@ -190,8 +197,11 @@ local function ReadItem(link)
 
     local name, _, _, _, requiredLevel, _, _, _, _, _, _, _, _, _, _, setID = Item.GetItemInfo(link)
     if not (C.Safe(name) and name) then RequestItem(id); return end
-    local itemLevel = C.Number(Item.GetDetailedItemLevelInfo(link))
+    local itemLevel = (shared and shared.level) or C.Number(Item.GetDetailedItemLevelInfo(link))
     if not C.Safe(setID) or not itemLevel or itemLevel <= 0 then return end
+    if not shared and ns.RememberGearFacts then
+        ns.RememberGearFacts(link, id, location, classID, subclass, itemLevel)
+    end
 
     local kind = classID == 2 and subclass == 19 and "onehand" or itemKinds[location]
     local item = {

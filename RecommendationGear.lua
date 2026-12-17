@@ -137,13 +137,16 @@ end
 
 function R:EnchantState(enchant, current)
     if not enchant or not self.C.Number(enchant.enchantID) then return end
-    if not self.C.Number(current) then return "unknown" end
-    return current == enchant.enchantID and "match" or "mismatch"
+    local id = self.C.Number(current)
+    if not id then return "unknown" end
+    if id == 0 then return "missing" end
+    return id == enchant.enchantID and "match" or "mismatch"
 end
 
 function R:EnchantColor(state)
     if state == "match" then return 0.25,1,0.35 end
-    if state == "mismatch" then return 1,0.3,0.3 end
+    if state == "missing" then return 1,0.3,0.3 end
+    if state == "mismatch" then return 1,0.85,0.2 end
     return 1,0.85,0.2
 end
 
@@ -235,18 +238,18 @@ function R:EnchantTooltip(star)
     GameTooltip:SetOwner(star, "ANCHOR_CURSOR")
     GameTooltip:AddLine(self.L.enchant)
     if star.enchantState then
-        local status = star.enchantState == "match" and self.L.enchantMatch
-            or star.enchantState == "mismatch" and self.L.enchantMismatch or self.L.enchantUnknown
-        GameTooltip:AddLine(status, self:EnchantColor(star.enchantState))
+        local state = star.enchantState
+        local status = state == "match" and self.L.enchantMatch
+            or state == "mismatch" and self.L.enchantMismatch
+            or state == "missing" and self.L.missingEnchant or self.L.enchantUnknown
+        GameTooltip:AddLine(status, self:EnchantColor(state))
         local row = star.equippedRow
         local currentText = star.currentEnchantText
         if row and ns.GetInspectEnchantText and self.owner then
             currentText = ns.GetInspectEnchantText(row, self.owner.unit)
         end
-        if currentText then
+        if state ~= "missing" and currentText then
             GameTooltip:AddLine(self.L.equipped .. ": " .. currentText, 1,1,1, true)
-        elseif star.currentEnchantID == 0 then
-            GameTooltip:AddLine(self.L.missingEnchant, 1,0.3,0.3)
         end
         GameTooltip:AddLine(" ")
     end

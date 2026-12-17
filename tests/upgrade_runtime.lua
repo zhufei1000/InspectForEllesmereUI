@@ -527,6 +527,24 @@ local ellesmereArrow = ellesmereButton._textOverlay.texture
 assert(ellesmereArrow.shown and ellesmereArrow.anchor == "BOTTOMRIGHT",
     "EllesmereUI shows the same decision away from the item level in the top-left corner")
 
+local getLink=C_Container.GetContainerItemLink
+button.containerFrame=ContainerFrameCombinedBags
+local reads=0
+C_Container.GetContainerItemLink=function() reads=reads+1 end
+ns.RecordBagLink(button,newCloak)
+nativeUpdate(ContainerFrameCombinedBags)
+assert(reads==0 and button.texture.shown,"reuse the link supplied to UpdateItems")
+ns.RecordBagLink(button,nil)
+nativeUpdate(ContainerFrameCombinedBags)
+assert(reads==0 and not button.texture.shown,"empty slot snapshots clear arrows without a lookup")
+nativeUpdate(ContainerFrameCombinedBags)
+assert(reads==1,"a snapshot can never outlive its update")
+C_Container.GetContainerItemLink=function() error("stale bag index") end
+nativeUpdate(ContainerFrameCombinedBags)
+assert(not button.texture.shown)
+C_Container.GetContainerItemLink=getLink
+overlay(ellesmereButton,nil)
+assert(not ellesmereArrow.shown,"recycled provider slots clear their arrows")
 local widgetUpdate, widgetInit, baganatorFilter, lastBaganatorRefresh
 local widgetCount, filterCount = 0, 0
 local filterActive, widgetActive = false, true
@@ -617,4 +635,31 @@ onEvent(nil, "ITEM_DATA_LOAD_RESULT", 101, true)
 queued()
 assert(R:IsGearUpgrade(goodWrist), "loaded metadata triggers a fresh calculation")
 
+-- Load the real icon cache and verify sharing in both directions.
+local noop=function() end
+LibStub={GetLibrary=function() return {attachEvent=noop,attachTrigger=noop} end}
+ns.Readable=function(v) return v end
+PaperDollFrame={HookScript=noop}
+QFXGearBriefDB={EnableItemLevel=true,EnableItemLevelBag=true}
+local label={SetPoint=noop,ClearAllPoints=noop,SetText=noop,SetTextColor=noop,SetFont=noop,Show=noop,Hide=noop}
+local icon={CreateFontString=function() return label end}
+assert(loadfile("GearLevels.lua"))("QFXGearBrief",ns)
+local instant, detailed=C_Item.GetItemInfoInstant,C_Item.GetDetailedItemLevelInfo
+local counts={}
+local function counted(fn)
+    return function(value)
+        counts[value]=(counts[value] or 0)+1
+        return fn(value)
+    end
+end
+C_Item.GetItemInfoInstant=counted(instant)
+C_Item.GetDetailedItemLevelInfo=counted(detailed)
+R:InvalidateGearUpgrades(true)
+ns.PaintGearLevel(icon,"Bag",goodWrist)
+assert(R:IsGearUpgrade(goodWrist) and counts[goodWrist]==2,"upgrade verdict reuses icon facts")
+local reverse=link(102,12841)
+assert(not R:IsGearUpgrade(reverse))
+local before=counts[reverse]
+ns.PaintGearLevel(icon,"Bag",reverse)
+assert(counts[reverse]==before,"icon reuses upgrade facts")
 print("PASS upgrade display: item links, two-ring replacement, track, ranking, median weights, Catalyst and bag/tooltip integration")

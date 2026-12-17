@@ -16,12 +16,16 @@ libs\lib.xml
 locales\locales.xml
 Compatibility.lua
 EllesmereSkin.lua
+libs\QFXWidgets.lua
 Options.lua
 
 ItemLevel.lua
 
 InspectCore.lua
+GearLevels.lua
+MouseInspect.lua
 
+InspectFonts.lua
 InspectUnit.lua
 InspectUnitStats.lua
 InspectUnitGemAndEnchant.lua
@@ -84,3 +88,4 @@ RecommendationUpgrades.lua
 RecommendationUpgradeDisplay.lua
 
 ManagerBridge.lua
+SettingsWindow.lua

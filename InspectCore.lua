@@ -25,6 +25,10 @@ function ns.GetReadableInspectSpecID(unit)
 end
 
 local guids = {}
+function ns.CachedInspection(guid)
+    local data = guids[guid]
+    if data and data.ilevel > 0 and time() - data.timer <= 30 then return data end
+end
 local guidOrder, MAX_GUIDS = {}, 100 --缓存有上限，超出按插入顺序移除最旧
 
 -- Global API @trigger UNIT_REINSPECT_READY
@@ -73,6 +77,7 @@ end
 
 -- @trigger UNIT_INSPECT_STARTED
 hooksecurefunc("NotifyInspect", function(unit)
+    if not Readable(unit) then return end
     local guid = Readable(UnitGUID(unit))
     if (not guid) then return end
     local data = guids[guid]

@@ -425,90 +425,10 @@ def build_gem_tables(ep: dict | None) -> dict | None:
     return result or None
 
 
-LAZY_CORE_TEMPLATE = """-- InspectForEllesmereUI recommendation data core (generated, do not edit).
-local addon, ns = ...
-ns = ns or _G.QFXGearBriefDataNS or _G.InspectForEllesmereUIDataNS or {}
-_G.QFXGearBriefDataNS = ns
-_G.InspectForEllesmereUIDataNS = ns
-
-local RD = {specs = {}, sourcesLoaded = false}
-ns.RecommendationData = RD
-
-local function hasSplit(name)
-    local api = _G[name]
-    return type(api) == "table" and type(api.manifest) == "table"
-        and api.manifest.modules ~= nil and not api.__gearSingle
-end
-
-if hasSplit("QFXGearData") or hasSplit("QFXConsumableData") then
-    print("|cffff5555InspectForEllesmereUI|r: split QFX data addons detected; disable them to use this file.")
-    return
-end
-
-local MANIFEST = {manifest_lua}
-
-local function ensure(name)
-    local api = _G[name]
-    if type(api) ~= "table" then api = {} _G[name] = api end
-    api.schemaVersion = 1
-    api.data = {}
-    api.itemSources = api.itemSources or {}
-    api.failedLoads = api.failedLoads or {}
-    api.manifest = MANIFEST
-    if not api.__gearSingle then
-        function api:Register(specID, mode, data)
-            if type(data) ~= "table" or data.schemaVersion ~= 1 or data.seasonID ~= self.manifest.seasonID then return end
-            self.data[specID] = self.data[specID] or {}
-            self.data[specID][mode] = data
-        end
-        function api:GetRecommendation(specID, mode)
-            return self.data[specID] and self.data[specID][mode]
-        end
-        function api:GetMetadata() return self.manifest end
-    end
-    api.__gearSingle = true
-    return api
-end
-
-ensure("QFXGearData")
-ensure("QFXConsumableData")
-
-function RD.Load(specID)
-    local fn = RD.specs[specID]
-    if not fn then return end
-    RD.specs[specID] = nil
-    if not RD.sourcesLoaded then
-        RD.sourcesLoaded = true
-        if RD.loadSources then
-            RD.loadSources()
-            RD.loadSources = nil
-        end
-    end
-    fn()
-end
-"""
-
-LAZY_SOURCES_TEMPLATE = """-- InspectForEllesmereUI recommendation item sources (generated, do not edit).
-local addon, ns = ...
-ns = ns or _G.QFXGearBriefDataNS or _G.InspectForEllesmereUIDataNS
-local RD = ns and ns.RecommendationData
-if not RD then return end
-RD.loadSources = function()
-    local gear = _G.QFXGearData
-    if not gear then return end
-    gear.itemSources = {sources_lua}
-end
-"""
-
-LAZY_SPEC_TEMPLATE = """-- InspectForEllesmereUI recommendation data, specialization {spec} (generated, do not edit).
-local addon, ns = ...
-ns = ns or _G.QFXGearBriefDataNS or _G.InspectForEllesmereUIDataNS
-ns.RecommendationData.specs[{spec}] = function()
-    local gear = _G.QFXGearData
-    local cons = _G.QFXConsumableData
-{body}
-end
-"""
+# The local GUI and the scheduled builder share the embedded format.
+import sys
+sys.path.insert(0, str(BASE.parent))
+from gear_codec import build_embedded
 
 
 def build_lazy_files(records: dict, tables: dict | None, version: str,
@@ -561,24 +481,8 @@ def build_lazy_files(records: dict, tables: dict | None, version: str,
         "version": version, "updatedAt": window_end,
         "schemaVersion": 1, "internalTest": False, "modules": modules,
     }
-    files = {}
-    files["core.lua"] = (LAZY_CORE_TEMPLATE
-                         .replace("{season_id}", str(SEASON_ID))
-                         .replace("{manifest_lua}", lua(manifest)))
     item_sources = build_item_sources(records, tables, SEASON_ID) if tables else {}
-    files["sources.lua"] = LAZY_SOURCES_TEMPLATE.replace("{sources_lua}", lua(item_sources))
-
-    for spec in specs:
-        body = []
-        for api_mode in ("mythic_plus", "raid"):
-            gear_rec = gear_records.get((spec, api_mode))
-            if gear_rec:
-                body.append(f'    if gear then gear:Register({spec},"{api_mode}",{lua(gear_rec)}) end')
-            cons_rec = cons_records.get((spec, api_mode))
-            if cons_rec:
-                body.append(f'    if cons then cons:Register({spec},"{api_mode}",{lua(cons_rec)}) end')
-        files[f"spec_{spec}.lua"] = LAZY_SPEC_TEMPLATE.replace("{spec}", str(spec)).replace(
-            "{body}", "\n".join(body))
+    files = build_embedded(lua, manifest, gear_records, cons_records, item_sources)
     return files, warnings, manifest
 
 

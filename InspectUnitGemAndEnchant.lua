@@ -12,6 +12,7 @@ local GetItemIcon = C_Item and C_Item.GetItemIconByID
 local RequestItem = C_Item and C_Item.RequestLoadItemDataByID
 local panels = setmetatable({}, {__mode = "k"})
 local nextPanelID = 0
+local ENCHANT_STAR_SIZE = 22
 local ENCHANT_LINE_TYPE = Enum and Enum.TooltipDataLineType
     and (Enum.TooltipDataLineType.ItemEnchantmentPermanent or Enum.TooltipDataLineType.ItemEnchant) or 15
 local enchantPattern
@@ -24,18 +25,43 @@ if (ENCHANTED_TOOLTIP_LINE) then
         enchantPattern = "^" .. EscapePattern(head) .. "(.+)" .. EscapePattern(tail) .. "$"
     end
 end
-local SOCKET_ATLAS = {
-    EMPTY_SOCKET_META = "socket-meta", EMPTY_SOCKET_RED = "socket-red",
-    EMPTY_SOCKET_YELLOW = "socket-yellow", EMPTY_SOCKET_BLUE = "socket-blue",
-    EMPTY_SOCKET_HYDRAULIC = "socket-hydraulic", EMPTY_SOCKET_COGWHEEL = "socket-cogwheel",
-    EMPTY_SOCKET_PRISMATIC = "socket-prismatic", EMPTY_SOCKET_DOMINATION = "socket-domination",
-    EMPTY_SOCKET_CYPHER = "socket-cypher", EMPTY_SOCKET_PRIMORDIAL = "socket-primordial",
-    EMPTY_SOCKET_TINKER = "socket-tinker", EMPTY_SOCKET_PUNCHCARDRED = "socket-punchcardred",
-    EMPTY_SOCKET_PUNCHCARDYELLOW = "socket-punchcardyellow", EMPTY_SOCKET_PUNCHCARDBLUE = "socket-punchcardblue",
-}
+-- Derive both display formats from the socket types supported by the client.
+local sockets = {}
+for suffix in ("Meta Red Yellow Blue Hydraulic Cogwheel Prismatic Domination Cypher "
+    .. "Primordial Tinker PunchcardRed PunchcardYellow PunchcardBlue"):gmatch("%a+") do
+    sockets["EMPTY_SOCKET_" .. suffix:upper()] = {
+        atlas = "socket-" .. suffix:lower(),
+        texture = [[Interface\ItemSocketingFrame\UI-EmptySocket-]] .. suffix,
+    }
+end
+local function socketArt(key)
+    return sockets[key] or sockets.EMPTY_SOCKET_PRISMATIC
+end
 
 local function ItemID(link)
     return type(link) == "string" and tonumber(link:match("item:(%d+):")) or nil
+end
+
+function ns.PaperDollSocketInfo(link)
+    if not LibItemGem.GetItemGemInfo then return end
+    local _, gems, _, pending = LibItemGem:GetItemGemInfo(link)
+    local waiting = pending and {} or nil
+    if waiting and ItemID(link) then waiting[ItemID(link)] = true end
+    for i = 1, math.min(3, #gems) do
+        local gem = gems[i]
+        local id = gem.itemID or ItemID(gem.link)
+        if id then
+            gem.art = GetItemIcon and ns.Readable(GetItemIcon(id))
+            if not gem.art then
+                gem.art = 134400
+                waiting = waiting or {}
+                waiting[id] = true
+            end
+        else
+            gem.atlas = socketArt(gem.socket).atlas
+        end
+    end
+    return gems, waiting
 end
 
 local function ReadEnchant(row, unit, link)
@@ -86,7 +112,7 @@ local function ShowEnchant(row, anchor, text, link, slotData)
     local display = row.enchantFrame
     if (not display) then
         display = CreateFrame("Button", nil, row)
-        display:SetSize(16, 16)
+        display:SetSize(ENCHANT_STAR_SIZE, ENCHANT_STAR_SIZE)
         display.tex = display:CreateTexture(nil, "ARTWORK")
         display.tex:SetAllPoints(display)
         display.tex:SetAtlas("PetJournal-FavoritesIcon")
@@ -102,7 +128,7 @@ local function ShowEnchant(row, anchor, text, link, slotData)
     end
     display.itemLink = link
     display.currentEnchantText = text
-    display.currentEnchantID = tonumber(link:match("item:%d+:(%d+)"))
+    display.currentEnchantID = recommendations and recommendations.C.EnchantID(link)
     display.enchant = slotData and slotData.enchant
     display.enchantList = slotData and slotData.enchantList
     display.enchantState = recommendations and recommendations:EnchantState(display.enchant, display.currentEnchantID) or "unknown"
@@ -114,15 +140,14 @@ local function ShowEnchant(row, anchor, text, link, slotData)
     display:ClearAllPoints()
     display:SetPoint("LEFT", anchor, "RIGHT", 4, 0)
     display:Show()
-    return 20
+    return ENCHANT_STAR_SIZE + 4
 end
 
 local function CreateIcon(frame, index)
-    local icon = CreateFrame("Button", nil, frame, "BackdropTemplate")
+    local icon = CreateFrame("Button", nil, frame)
     icon:SetSize(16, 16)
     icon.texture = icon:CreateTexture(nil, "ARTWORK")
-    icon.texture:SetPoint("TOPLEFT", 1, -1)
-    icon.texture:SetPoint("BOTTOMRIGHT", -1, 1)
+    icon.texture:SetAllPoints(icon)
     icon:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if (self.itemLink) then
@@ -174,10 +199,19 @@ local function RequestGemItem(frame, itemID)
     end
 end
 
+local noGems = {}
 local function RefreshGems(frame, settled, readLiveLinks)
     if (InCombatLockdown()) then return false end
     HideIcons(frame)
-    if (not QFXGearBriefDB or not QFXGearBriefDB.ShowGemAndEnchant) then return false end
+    local db = QFXGearBriefDB
+    if not db then return false end
+    local own = frame.unit == "player"
+    local gems = db.EnableGems and db[own and "CharacterListGems" or "InspectListGems"]
+    local enchants = db.EnableEnchants and db[own and "CharacterListEnchants" or "InspectListEnchants"]
+    if not gems and not enchants then
+        frame.gemWaitItems, frame.enchantWaitTooltips = nil, nil
+        return false
+    end
     local width = frame.gemBaseWidth or frame:GetWidth()
     local iconIndex, rowIndex, pending = 0, 1, false
     frame.gemWaitItems = {}
@@ -192,7 +226,8 @@ local function RefreshGems(frame, settled, readLiveLinks)
         if type(link) == "string" then
             local equipmentID = ItemID(link)
             if (equipmentID) then frame.gemWaitItems[equipmentID] = true end
-            local count, info, _, loading = LibItemGem:GetItemGemInfo(link)
+            local count, info, _, loading = 0, noGems
+            if gems then count, info, _, loading = LibItemGem:GetItemGemInfo(link) end
             pending = pending or loading
             if loading then RequestGemItem(frame, equipmentID) end
             local anchor = row.itemString
@@ -200,11 +235,10 @@ local function RefreshGems(frame, settled, readLiveLinks)
                 iconIndex = iconIndex + 1
                 local icon = frame["xicon" .. iconIndex] or CreateIcon(frame, iconIndex)
                 local data = gem.link or gem.itemID
-                local quality, texture
+                local texture
                 icon.texture:SetAtlas(nil)
                 if (data) then
-                    local _, _, rarity, _, _, _, _, _, _, art = GetItemInfo(data)
-                    quality = ns.Readable(rarity)
+                    local _, _, _, _, _, _, _, _, _, art = GetItemInfo(data)
                     art = ns.Readable(art)
                     texture = art or (GetItemIcon and ns.Readable(GetItemIcon(data)))
                     local gemID = gem.itemID or ItemID(gem.link)
@@ -221,21 +255,21 @@ local function RefreshGems(frame, settled, readLiveLinks)
                     --暫時沒有寶石連結不能直接斷言空槽；短時間重讀後再顯示空槽提示。
                     pending = pending or not settled
                     icon.title = settled and gem.name or (L.LoadingGemInfo or "Loading gem information…")
-                    icon.texture:SetTexture(nil)
-                    icon.texture:SetAtlas(SOCKET_ATLAS[gem.socket] or "socket-prismatic")
+                    icon.texture:SetTexture(socketArt(gem.socket).texture)
                     icon.texture:SetTexCoord(0, 1, 0, 1)
                     RequestGemItem(frame, equipmentID)
                 end
-                ns.Skin.GemIcon(icon, quality)
                 icon:ClearAllPoints()
                 icon:SetPoint("LEFT", anchor, "RIGHT", i == 1 and 4 or 2, 0)
                 icon:Show()
                 anchor = icon
             end
-            local enchant, enchantLoading, tooltipID = ReadEnchant(row, frame.unit, link)
+            local enchant, enchantLoading, tooltipID
+            if enchants then enchant, enchantLoading, tooltipID = ReadEnchant(row, frame.unit, link) end
             local iconWidth = count > 0 and (4 + count * 16 + (count - 1) * 2) or 0
-            local slotData = frame.recommendationData and frame.recommendationData.gearSlots[row.index]
-            if (enchant or (slotData and slotData.enchant)) then
+            local gearSlots = enchants and frame.recommendationData and frame.recommendationData.gearSlots
+            local slotData = gearSlots and gearSlots[row.index]
+            if enchants and (enchant or (slotData and slotData.enchant)) then
                 iconWidth = iconWidth + ShowEnchant(row, anchor, enchant, link, slotData)
             end
             width = math.max(width, row.width + iconWidth + 36)

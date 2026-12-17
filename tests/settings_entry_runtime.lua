@@ -40,11 +40,11 @@ local manager = {OpenAddonSettings = function(name, key)
     return true
 end}
 QFXAddonManagerAPI = manager
-local slashArgument
-SlashCmdList = {QFXGearBrief = function(msg)
-    if msg and msg ~= "" then slashArgument = msg else nativeCalls = nativeCalls + 1 end
+local ns = {SettingsFrame = panel, OpenSettingsWindow = function(key)
+    nativeCalls = nativeCalls + 1
+    selected = key
+    return true
 end}
-local ns = {SettingsFrame = panel}
 assert(loadfile(root .. "ManagerBridge.lua"))("QFXGearBrief", ns)
 
 -- Cinematic/UI restoration can deliver OnShow to a still-shown UIParent child.
@@ -72,24 +72,11 @@ local legacyCanvas = Frame(InterfaceOptionsFrame)
 panel:SetParent(legacyCanvas); InterfaceOptionsFrame:Show(); panel:Show()
 assert(#calls == 0 and panel:IsVisible(), "Legacy native settings category must remain visible without manager routing")
 InterfaceOptionsFrame:Hide()
-SlashCmdList.QFXGearBrief("")
-assert(#calls == 1 and nativeCalls == 0, "Manual slash entry must route without a native settings window")
-SlashCmdList.QFXGearBrief("threshold 5")
-assert(#calls == 1 and slashArgument == "threshold 5", "Slash arguments reach the addon while the manager is installed")
-assert(ns.TryOpenManager("gear") and calls[2].key == "gear", "Public settings tab request must be preserved")
-assert(ns.OpenNativeSettings() and nativeCalls == 1 and #calls == 2,
-    "Manager launcher must open native settings directly without routing back into the manager")
+assert(ns.OpenNativeSettings("panel") and selected == "panel" and nativeCalls == 1 and #calls == 0)
+assert(ns.TryOpenManager("gear") and calls[1].key == "gear")
 QFXAddonManagerAPI = nil
 assert(not ns.TryOpenManager())
-SlashCmdList.QFXGearBrief("")
-assert(nativeCalls == 2, "Standalone slash fallback must remain")
-InterfaceOptionsFrame:Show(); panel:Show()
-assert(panel:IsShown() and #calls == 2, "Standalone canvas must stay available without the manager")
-assert(ns.OpenNativeSettings() and nativeCalls == 3 and #calls == 2,
-    "Standalone explicit native settings entry must remain")
-QFXAddonManagerAPI = {OpenAddonSettings = function() return false end}
-SlashCmdList.QFXGearBrief("")
-assert(nativeCalls == 4, "A declined manager entry must fall back to native settings")
+assert(ns.OpenNativeSettings() and nativeCalls == 2 and #calls == 1)
 
 -- Older manager builds only know the legacy key: try the new key first, then fall back.
 local legacyAttempts = {}
@@ -105,19 +92,103 @@ QFXAddonManagerAPI = {OpenAddonSettings = function(name, key)
     return name == "InspectForEllesmereUI"
 end}
 assert(ns.TryOpenManager("panel"), "A manager error on the new key must fall back to the legacy key")
-assert(SlashCmdList.QFXGearBrief == SlashCmdList.InspectForEllesmereUI,
-    "Canonical and legacy slash handlers must share the same routed function")
 assert(_G.QFXGearBriefManagerAPI == ns and _G.InspectForEllesmereUIManagerAPI == ns,
     "New and legacy public manager API names must point at the same bridge")
 
-local frameOnly = {SettingsFrame = Frame(UIParent)}
-SlashCmdList = {}
-assert(loadfile(root .. "ManagerBridge.lua"))("QFXGearBrief", frameOnly)
-frameOnly.SettingsFrame:Hide()
-assert(frameOnly.OpenNativeSettings() and frameOnly.SettingsFrame:IsShown(),
-    "Native settings must fall back to the frame when the slash handler is unavailable")
 local noEntry = {}
 assert(loadfile(root .. "ManagerBridge.lua"))("QFXGearBrief", noEntry)
 assert(not noEntry.OpenNativeSettings(), "Unavailable native settings must report failure")
 assert(ns.GetSettingsDefinition() == ns.GetSettingsDefinition(), "Settings definition caching must remain")
-print("PASS: " .. GetLocale() .. " Inspect ancestor/orphan OnShow isolation, native settings visibility, launcher recursion isolation, slash/public entries and standalone fallback")
+
+-- Each master owns a single feature page.
+local values = {EnableItemLevel=true, EnableItemLevelPaperDoll=true, EnableItemLevelInspect=true,
+    PaperDollItemLevelOutsideString=false, PaperDollOutsideTrack=true,
+    PaperDollSockets=true, PaperDollEnchant=true, ShowGearDurability=true, ShowInspectItemSheet=true,
+    EnableMouseItemLevel=true,EnableGearLists=true,EnableGems=true,EnableEnchants=true,EnableUpgradeProgress=true}
+ns.GetSetting = function(key)
+    if values[key] ~= nil then return values[key] end
+    return false
+end
+ns.SetSetting = function(key, value) values[key] = value end
+ns.InspectFontChoices = function() return {{value="default", text="Default"}} end
+local definition = ns.GetSettingsDefinition()
+local expectedKeys = {"quick","itemlevel","durability","progress","enchants","gems","panel"}
+local controls, tabKeys = {}, {}
+local expected = {
+    quick = {"EnableItemLevel","ShowGearDurability","EnableUpgradeProgress","EnableEnchants","EnableGems","EnableGearLists"},
+    itemlevel = {"ItemLevelAnchorPoint","ItemLevelFontSize","ShowColoredItemLevelString","ShowItemSlotString",
+        "EnableItemLevelPaperDoll","PaperDollItemLevelOutsideString","PaperDollLevelPoint","EnableItemLevelInspect",
+        "CharacterListLevel","InspectListLevel","EnableItemLevelBag","EnableItemLevelBank","EnableItemLevelGuildBank",
+        "EnableItemLevelMerchant","EnableItemLevelTrade","EnableItemLevelLoot","EnableItemLevelAuction",
+        "EnableItemLevelAltEquipment","EnableItemLevelOther","EnableItemLevelGuildNews","EnableItemLevelChat",
+        "EnableMouseItemLevel","EnableMouseSpecialization","EnableMouseWeaponLevel"},
+    durability = {"GearDurabilityAnchorPoint"},
+    progress = {"PaperDollOutsideTrack","ShowUpgradeInfo","InspectListTrack"},
+    enchants = {"PaperDollEnchant","CharacterListEnchants","InspectListEnchants"},
+    gems = {"PaperDollSockets","CharacterListGems","InspectListGems"},
+    panel = {"ShowCharacterItemSheet","ShowInspectItemSheet","ShowOwnFrameWhenInspecting","ShowItemStats",
+        "ShowInspectItemSetSummary","ShowInspectAngularBorder","ShowInspectColoredLabel","InspectNameFont","InspectItemFont"},
+}
+if locale:sub(1,2)=="zh" then table.insert(expected.panel,6,"ShowPluginGreenState") end
+assert(#definition.tabs==#expectedKeys)
+local function FakePage()
+    local page = {sections = {}}
+    function page:NewSection(title)
+        local section = {title = title, entries = {}}
+        function section:Check(label, get, set, tip, opts)
+            local entry = {label = label, get = get, set = set, opts = opts}
+            self.entries[#self.entries + 1] = entry
+            controls[label] = entry
+        end
+        function section:Dropdown(label, get, set, choices, labelWidth, width, opts)
+            local entry = {label = label, get = get, set = set, opts = opts, choices = choices}
+            self.entries[#self.entries + 1] = entry
+            controls[label] = entry
+        end
+        return section
+    end
+    function page:AddSection(section) self.sections[#self.sections + 1] = section end
+    return page
+end
+local function EnabledReason(control)
+    if not control or not control.opts or not control.opts.getEnabled then return true end
+    return control.opts.getEnabled() == true
+end
+local pages = {}
+for index, tab in ipairs(definition.tabs) do
+    assert(tab.title and tab.title~="" and tab.key==expectedKeys[index])
+    tabKeys[#tabKeys + 1] = tab.key
+    local page = FakePage()
+    tab.build(page)
+    pages[tab.key] = page
+    for _, section in ipairs(page.sections) do assert(type(section.title) == "string" and section.title ~= "") end
+    local actualList = {}
+    for _, section in ipairs(page.sections) do
+        for _, entry in ipairs(section.entries) do actualList[#actualList + 1] = entry.label end
+    end
+    assert(#actualList == #expected[tab.key], "Category should contain exactly its intended settings: " .. tab.key)
+    for i, key in ipairs(expected[tab.key]) do
+        assert(actualList[i] == key and controls[key] ~= nil, "Unexpected category order or missing option: " .. key)
+    end
+end
+for i,master in ipairs(expected.quick) do
+    local tab=definition.tabs[i+1]
+    assert(tab.master==master and controls[master].opts.destination==tab.key)
+    controls[master].set(false)
+    for _,key in ipairs(expected[tab.key]) do assert(not EnabledReason(controls[key]),key) end
+    controls[master].set(true)
+end
+assert(not controls.PaperDollUpgradeTrack and not controls.ShowGemAndEnchant)
+values.PaperDollItemLevelOutsideString=true
+assert(not EnabledReason(controls.PaperDollLevelPoint))
+values.EnableItemLevel=false
+assert(EnabledReason(controls.PaperDollOutsideTrack) and EnabledReason(controls.PaperDollEnchant)
+    and EnabledReason(controls.PaperDollSockets))
+values.EnableItemLevel=true
+values.ShowInspectItemSheet=false
+assert(not EnabledReason(controls.ShowOwnFrameWhenInspecting) and not EnabledReason(controls.ShowItemStats))
+values.ShowPluginGreenState=true
+assert(EnabledReason(controls.ShowInspectColoredLabel)==(locale:sub(1,2)~="zh"))
+values.EnableMouseItemLevel=false
+assert(not EnabledReason(controls.EnableMouseSpecialization) and not EnabledReason(controls.EnableMouseWeaponLevel))
+print("PASS feature settings and manager entry "..locale)

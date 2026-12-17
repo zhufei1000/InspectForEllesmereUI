@@ -44,6 +44,7 @@ data_runtime.globals().TEST_DATA_MODULES=data_runtime.table_from([p.relative_to(
 data_runtime.eval('assert(loadfile("tests/data_loading_runtime.lua"))')()
 LuaRuntime(unpack_returned_tuples=True).eval('assert(loadfile("tests/upgrade_runtime.lua"))')()
 for locale in ("enUS","zhCN","zhTW","ruRU","deDE","frFR","esES","esMX","koKR","itIT","ptBR"):
+    LuaRuntime(unpack_returned_tuples=True).eval('assert(loadfile("tests/gear_levels_runtime.lua"))')(locale)
     entry_runtime=LuaRuntime(unpack_returned_tuples=True)
     entry_run=entry_runtime.eval('assert(loadfile("tests/settings_entry_runtime.lua"))')
     entry_run(locale)

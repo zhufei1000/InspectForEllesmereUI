@@ -106,6 +106,20 @@ assert(reads == before + 3, "An item-instance link change invalidates the scan i
 worn = link
 ready = false
 QFXGearBriefDB={EnableItemLevel=true,EnableItemLevelOther=true}
+function GuildNewsButton_SetText() end
+function EquipmentFlyout_DisplayButton() end
+function C_Item.GetItemLink() return link end
+local completeFlyout
+Item = {CreateFromItemLocation=function()
+    return {ContinueOnItemLoad=function(_,callback) completeFlyout=callback end,
+        GetItemLink=function() return link:gsub("8017","8019") end}
+end}
+CharacterHeadSlot=CreateFrame("Button")
+function CharacterHeadSlot:GetID() return 1 end
+function GetInventoryItemDurability() return 45,90 end
+function methods:ClearAllPoints() end
+function methods:SetFormattedText(pattern,...) self.text=string.format(pattern,...) end
+function methods:SetPoint(point) self.point=point end
 assert(loadfile("ItemLevel.lua"))()
 local first,second=CreateFrame("Button"),CreateFrame("Button")
 hooks.SetItemButtonQuality(first,4,link)
@@ -120,6 +134,63 @@ LibStub:GetLibrary("LibEvent.7000"):trigger("ITEMLEVEL_DISPLAY_CHANGED")
 assert(first.ItemLevelFrame.levelString.text == "|cff00ff00321|r"
     and second.ItemLevelFrame.levelString.text == first.ItemLevelFrame.levelString.text,
     "Changing the item-level color redraws existing buttons")
+local third=CreateFrame("Button")
+QFXGearBriefDB.EnableItemLevelOther=false
+hooks.SetItemButtonQuality(third,4,link)
+assert(not third.ItemLevelFrame)
+QFXGearBriefDB.EnableItemLevelOther=true
+LibStub:GetLibrary("LibEvent.7000"):trigger("ITEMLEVEL_DISPLAY_CHANGED","EnableItemLevelOther")
+assert(third.ItemLevelFrame:IsShown() and third.ItemLevelFrame.levelString.text==first.ItemLevelFrame.levelString.text)
+local news = {text={SetFormattedText=function(self,_,_,value) self.message=value end}}
+local message="|Hitem:100:0|h[Armor]|h"
+hooks.GuildNewsButton_SetText(news,nil,"%s %s","Name",message)
+assert(not news.text.message)
+QFXGearBriefDB.EnableItemLevelGuildNews=true
+hooks.GuildNewsButton_SetText(news,nil,"%s %s","Name",message)
+assert(news.text.message and news.text.message:find("321:Armor",1,true))
+local events=LibStub:GetLibrary("LibEvent.7000")
+local fly=CreateFrame("Button")
+fly.itemLocation={}
+QFXGearBriefDB.EnableItemLevelAltEquipment=false
+hooks.EquipmentFlyout_DisplayButton(fly)
+assert(not fly.ItemLevelFrame:IsShown())
+QFXGearBriefDB.EnableItemLevelAltEquipment=true
+events:trigger("ITEMLEVEL_DISPLAY_CHANGED","EnableItemLevelAltEquipment")
+assert(fly.ItemLevelFrame:IsShown() and fly.ItemLevelFrame.levelString.text==first.ItemLevelFrame.levelString.text)
+local getLink=C_Item.GetItemLink
+C_Item.GetItemLink=function() return nil end
+hooks.EquipmentFlyout_DisplayButton(fly)
+assert(completeFlyout and fly.ItemLevelFrame.levelString.text=="")
+C_Item.GetItemLink=getLink
+hooks.EquipmentFlyout_DisplayButton(fly)
+completeFlyout()
+assert(fly.OrigItemLink==link,"A recycled flyout ignores an earlier load callback")
+fly.itemLocation=nil
+hooks.EquipmentFlyout_DisplayButton(fly)
+assert(not fly.OrigItemLink and fly.ItemLevelFrame.levelString.text=="","Empty flyout clears old gear")
+QFXGearBriefDB.ShowGearDurability=true
+events:trigger("GEAR_DURABILITY_DISPLAY_CHANGED")
+local durability=CharacterHeadSlot.QFXGearBriefDurabilityFrame.text
+assert(durability.text=="50%")
+QFXGearBriefDB.GearDurabilityAnchorPoint="TOPLEFT"
+events:trigger("ANCHOR_POINT_CHANGED","GearDurabilityAnchorPoint")
+assert(durability.point=="TOPLEFT")
+QFXGearBriefDB.ShowGearDurability=false
+events:trigger("GEAR_DURABILITY_DISPLAY_CHANGED")
+assert(durability.text=="")
+local oldLink = first.OrigItemLink
+local otherLink = link:gsub("8017","8019")
+ready=false
+hooks.SetItemButtonQuality(first,4,otherLink)
+assert(first.PendingItemLevelLink==otherLink)
+hooks.SetItemButtonQuality(first,4,oldLink)
+assert(not first.PendingItemLevelLink and first.OrigItemLink==oldLink)
+hooks.SetItemButtonQuality(second,4,otherLink)
+hooks.SetItemButtonQuality(second,nil,nil)
+assert(not second.PendingItemLevelLink and not second.OrigItemLink)
+ready=true
+LibStub:GetLibrary("LibEvent.7000"):trigger("ITEMLEVEL_DISPLAY_CHANGED")
+assert(second.ItemLevelFrame.levelString.text=="","cleared buttons stay empty on display changes")
 local ns={Skin={Font=function() end,Panel=function() end}}
 assert(loadfile("InspectCore.lua"))("QFXGearBrief",ns)
 hooks.NotifyInspect("target")
@@ -181,6 +252,14 @@ ShowInspectItemStatsFrame(panel,"target")
 assert(findStat(HEALTH).Value.text=="-" and findStat(LEVEL).Value.text=="-",
     "restricted levels and health use unknown placeholders")
 assert(findStat(STAT_CRITICAL_STRIKE).Value.text=="-","restricted cached ratings never reach the UI")
+local statsParent = CreateFrame("Frame")
+statsParent.inspectFrame, panel.unit = panel, "target"
+QFXGearBriefDB.ShowItemStats=false
+hooks.ShowInspectItemListFrame("target",statsParent)
+assert(not panel.statsFrame:IsShown() and not panel.expandButton:IsShown())
+QFXGearBriefDB.ShowItemStats=true
+hooks.ShowInspectItemListFrame("target",statsParent)
+assert(panel.statsFrame:IsShown() and panel.expandButton:IsShown())
 function GetSpecializationInfoByID() return targetSpec,secret,nil,secret end
 assert(loadfile("InspectUnitSpecialization.lua"))("QFXGearBrief",ns)
 local specializationPanel=CreateFrame("Frame")
@@ -204,12 +283,12 @@ if locale:sub(1,2)=="zh" then
     end
     LibStub:GetLibrary("LibEvent.7000"):trigger("INSPECT_ITEMFRAME_UPDATED", row)
 end
-local optionState = {version = 99, ShowGearDurability = false}
+local optionState = {version = 99, ShowGearDurability = false, ShowGemAndEnchant=false, InspectListGems=true}
 QFXGearBriefDB = optionState
 SlashCmdList = {}
 local beforeOptions = #frames
 assert(loadfile("Options.lua"))("QFXGearBrief", ns)
 listeners:event("VARIABLES_LOADED")
 assert(#frames == beforeOptions + 2 and optionState.version == 99 and optionState.ShowGearDurability == false
-    and optionState.ShowGemAndEnchant == true, "Settings fill missing defaults and defer controls with newer saved variables")
+    and optionState.InspectListGems and not optionState.CharacterListGems and not optionState.InspectListEnchants, "Settings fill missing defaults and defer controls with newer saved variables")
 print("PASS audit "..locale.."; cross-class stats, cached scan, secret guards, duplicate item buttons, inspect tasks and lazy settings")

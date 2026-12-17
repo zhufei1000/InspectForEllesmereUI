@@ -3,6 +3,7 @@ local R = ns.Recommendations
 local C = R.C
 
 local arrows = setmetatable({}, {__mode = "k"})
+local bagLinks = setmetatable({}, {__mode = "k"})
 local hookedBags = setmetatable({}, {__mode = "k"})
 local baganatorCorners = setmetatable({}, {__mode = "k"})
 local ellesmereBags, baganatorFilterAPI, baganatorWidgetAPI, refreshTimer
@@ -33,7 +34,7 @@ end
 
 local function PaintArrow(button, parent, itemLink, bottomRight)
     local arrow = arrows[button]
-    local shouldShow = R:IsGearUpgrade(itemLink)
+    local shouldShow = itemLink and R:IsGearUpgrade(itemLink) or false
     if shouldShow and not arrow then
         arrow = CreateUpgradeArrow(parent)
         if bottomRight then
@@ -43,19 +44,42 @@ local function PaintArrow(button, parent, itemLink, bottomRight)
         end
         arrows[button] = arrow
     end
-    if arrow then
+    if arrow and arrow.lastShown ~= shouldShow then
+        arrow.lastShown = shouldShow
         arrow:SetShown(shouldShow)
         arrow.shadow:SetShown(shouldShow)
     end
 end
 
-local function PaintNativeBag(frame)
+-- The native UpdateItems pass has already fetched the complete link. Consume
+-- it once, and re-read the slot on independent refreshes or missed hooks.
+function ns.RecordBagLink(button, link)
+    if hookedBags[button.containerFrame] then
+        -- false denotes an empty slot, nil means no snapshot was recorded.
+        if link == nil then bagLinks[button] = false
+        elseif type(link) == "string" then bagLinks[button] = link
+        else bagLinks[button] = nil end
+    end
+end
+
+local function PaintNativeBag(frame, independent)
     if (frame.IsForbidden and frame:IsForbidden()) or InCombatLockdown() then return end
     if not (C_Container and C_Container.GetContainerItemLink and frame.EnumerateValidItems) then return end
     for _, button in frame:EnumerateValidItems() do
-        local bag, slot = button:GetBagID(), C.Number(button:GetID())
-        local link = IsPlayerBag(bag) and slot and slot > 0 and C_Container.GetContainerItemLink(bag, slot)
-        PaintArrow(button, button, link)
+        if button and not (button.IsForbidden and button:IsForbidden()) then
+            local bag, slot = button:GetBagID(), C.Number(button:GetID())
+            local link
+            if IsPlayerBag(bag) and slot and slot > 0 then
+                if not independent then link = bagLinks[button] end
+                if link == nil then
+                    local ok, value = pcall(C_Container.GetContainerItemLink, bag, slot)
+                    if ok and C.Safe(value) then link = value end
+                end
+            end
+            bagLinks[button] = nil
+            if ns.PaintGearLevel then ns.PaintGearLevel(button, "Bag", link) end
+            PaintArrow(button, button, link)
+        end
     end
 end
 
@@ -66,13 +90,18 @@ local function UpdateNativeBag(bag)
         hooksecurefunc(bag, "UpdateItems", PaintNativeBag)
         hookedBags[bag] = true
     end
-    if bag:IsShown() then PaintNativeBag(bag) end
+    if bag:IsShown() and (not bag.IsVisible or bag:IsVisible()) then PaintNativeBag(bag, true) end
 end
 
 local function PaintEllesmereItem(button, data)
-    if InCombatLockdown() or button:IsForbidden() then return end
-    local link = IsPlayerBag(data.bag) and C.Number(data.slot) and data.slot > 0 and data.itemLink
-    PaintArrow(button, button._textOverlay or button, link, true)
+    if not button or button:IsForbidden() then return end
+    local valid = C.Safe(data) and type(data) == "table"
+    local bag, slot = valid and C.Number(data.bag), valid and C.Number(data.slot)
+    local link = bag and slot and slot > 0 and C.Safe(data.itemLink) and data.itemLink
+    local playerBag = IsPlayerBag(bag)
+    local parent = button._textOverlay or button
+    if ns.PaintGearLevel then ns.PaintGearLevel(button, playerBag and "Bag" or "Bank", link, parent) end
+    if not InCombatLockdown() then PaintArrow(button, parent, playerBag and link, true) end
 end
 
 local function UpdateBaganatorCorner(_, details)
@@ -178,8 +207,11 @@ function R:GearUpgradeOnEvent(event, arg)
         self:RequestGearUpgradeDisplay()
     elseif event == "PLAYER_REGEN_DISABLED" then
         for _, arrow in pairs(arrows) do
-            arrow:Hide()
-            arrow.shadow:Hide()
+            if arrow.lastShown then
+                arrow.lastShown = false
+                arrow:Hide()
+                arrow.shadow:Hide()
+            end
         end
         for corner in pairs(baganatorCorners) do corner:Hide() end
     elseif event == "ADDON_LOADED" then

@@ -53,13 +53,6 @@ local function IsGreenStateEnabled()
     end
 end
 
-local backdrop = {
-    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-    edgeFile = "Interface\\Buttons\\WHITE8X8",
-    tile = true, tileSize = 8, edgeSize = 1,
-    insets = {left = 1, right = 1, top = 1, bottom = 1},
-}
-
 LibEvent:attachTrigger("INSPECT_ITEMFRAME_UPDATED", function(_, row)
     if not IsGreenStateEnabled() then
         if row.prefixWidth then
@@ -82,7 +75,7 @@ LibEvent:attachTrigger("INSPECT_ITEMFRAME_UPDATED", function(_, row)
                 stat = CreateFrame("Frame", nil, row, "BackdropTemplate")
                 stat:SetSize(16, 14)
                 stat:SetPoint("LEFT", index * 17, 0)
-                stat:SetBackdrop(backdrop)
+                stat:SetBackdrop(row.backdrop)
                 stat:SetBackdropBorderColor(color.r, color.g, color.b, 0.25)
                 stat:SetBackdropColor(0, 0, 0, 0.5)
                 stat.text = stat:CreateFontString(nil, "ARTWORK")

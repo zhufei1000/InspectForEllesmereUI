@@ -112,6 +112,21 @@ assert(R.C.Number(secret)==nil)
 local originalInventoryLink=GetInventoryItemLink
 GetInventoryItemLink=function() return link end
 assert(R.C.EquippedID(1)==100 and R.C.EquippedEnchantID(1)==8017)
+assert(R.C.EnchantID(link)==8017)
+assert(R.C.EnchantID("|cffa335ee|Hitem:100|h[Test]|h|r")==0,
+    "Links without an enchant field are treated as unenchanted")
+assert(R.C.EnchantID(nil)==nil and R.C.EnchantID(secret)==nil)
+assert(R:EnchantState({enchantID=8017},0)=="missing")
+assert(R:EnchantState({enchantID=8017},nil)=="unknown")
+assert(R:EnchantState({enchantID=8017},secret)=="unknown")
+assert(R:EnchantState({enchantID=8017},8017)=="match")
+assert(R:EnchantState({enchantID=8017},8020)=="mismatch")
+local red,green,blue=R:EnchantColor("missing")
+assert(red==1 and green==0.3 and blue==0.3,"Missing enchant uses red")
+red,green,blue=R:EnchantColor("mismatch")
+assert(red==1 and green==0.85 and blue==0.2,"Mismatched enchant uses yellow")
+red,green,blue=R:EnchantColor("match")
+assert(red==0.25 and green==1 and blue==0.35,"Matching enchant keeps green")
 for _,cache in ipairs({{[1]={}}, {}}) do
     assert(R.C.EquippedID(1,cache)==nil and R.C.EquippedEnchantID(1,cache)==nil,
         "target empty or missing snapshot entries never fall back to player equipment")
@@ -167,13 +182,14 @@ assert(not R.panel.status:IsShown() and R.panel.stats[1]:IsShown(),"loaded data 
 assert(R.panel.gear[1].state:GetText()==R.L.bis)
 assert(R.panel.updated:GetText()~="")
 assert(R.panel.gear[1].enchantState=="match")
+assert(R.panel.gear[1].star:GetWidth()==22,"Enchant stars use the enlarged size")
 local row2
 for _,r in ipairs(R.panel.gear) do if r.slot==2 then row2=r end end
 --主图标显示推荐，当前已装备不同则放在副图标并按自己的名次标注。
 assert(row2 and row2.state:GetText()==R.L.bis,"recommendation owns the main slot")
 assert(row2.extra:IsShown() and row2.extra.state:GetText()==topLabel(2),
     "equipped item shows in the extra slot with its rank")
-assert(row2.enchantState=="mismatch")
+assert(row2.enchantState=="missing","An unenchanted recommendation is marked missing")
 --成对槽位：推荐的戒指/饰品戴在另一格也算已装备（交换佩戴两行都应达标）。
 local function ringLink(id) return "|Hitem:"..id..":0:0:0:0:0:0:0:80:71:0:16:1:900|h[Ring "..id.."]|h" end
 data.gearSlots[11]={top3={{itemID=200,usage=.6,bis=true},{itemID=202,usage=.2}}}

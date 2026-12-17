@@ -1,4 +1,5 @@
 archive/
+/docs/cf_backup/
 dist/
 __pycache__/
 .pytest_cache/
@@ -6,6 +7,7 @@ __pycache__/
 # Only the public packaging utilities belong in tools/.
 /tools/*
 !/tools/package_recommendations.py
+!/tools/gear_codec.py
 !/tools/verify_packages.py
 !/tools/upload_curseforge.py
 # Local offline data helpers (pages, reference tables, generated output and caches) stay local.
