@@ -156,6 +156,14 @@ local function comboGroup(slot)
     if slot >= 16 then return "weapons" end
 end
 
+local function addRankLine(line, equipped, mark)
+    if equipped then
+        GameTooltip:AddLine(mark and (line .. " · " .. R.L.equipped) or line, 0.25, 1, 0.35, true)
+    else
+        GameTooltip:AddLine(line, 1, 1, 1, true)
+    end
+end
+
 function R:GearTooltip(row, owner)
     GameTooltip:SetOwner(owner or row, "ANCHOR_CURSOR")
     local gearSlots = self.data and self.data.gearSlots
@@ -183,13 +191,9 @@ function R:GearTooltip(row, owner)
         local rank = self:UpgradeRank(gearSlots, row.slot, item.itemID) or i
         local equipped = (row.equippedID and item.itemID == row.equippedID)
             or (row.equippedPairID and item.itemID == row.equippedPairID)
-        local suffix = equipped and (" · " .. self.L.equipped) or ""
         local usage = item.usage and string.format("%.1f%%", item.usage * 100) or "—"
         local rankLabel = RankText(self, gearSlots, row.slot, item.itemID, rank, equipped)
-        local line = string.format("%s. %s · %s · %s%s", rankLabel, name, usage, self:Source(item.itemID, self.data), suffix)
-        local red, blue = 1, 1
-        if equipped then red, blue = 0.25, 0.35 end
-        GameTooltip:AddLine(line, red, 1, blue, true)
+        addRankLine(string.format("%s. %s · %s · %s", rankLabel, name, usage, self:Source(item.itemID, self.data)), equipped, true)
     end
     if self.data and self.data.combinations then
         local combinations = self.data.combinations[comboGroup(row.slot)]
@@ -232,11 +236,58 @@ function R:EmbellishmentTooltip(row)
     GameTooltip:Show()
 end
 
+-- Different crafting qualities can share a localized name but use different IDs.
+local function rankName(text)
+    if type(text) ~= "string" then return end
+    local name = text:gsub("|A:.-|a", ""):gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    name = name:gsub("%s*%-%s*", "-"):match("^%s*(.-)%s*$")
+    if name ~= "" then return name end
+end
+
+-- Ring rankings group both qualities under the higher-quality item.
+local ringRankItem = {
+    [243954]=243955, [243956]=243957, [243958]=243959, [243984]=243985,
+    [243986]=243987, [244010]=244011, [244012]=244013, [244014]=244015,
+}
+
+function R:AddItemRanking(list, title, itemID, effectID, currentName)
+    if title then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(title, 1, 0.82, 0)
+    end
+    local rankedID = ringRankItem[itemID] or itemID
+    local current = rankName(currentName)
+    for i, entry in ipairs(list) do
+        local name = self:ItemLabel(entry.itemID, entry.name)
+        local usage = entry.usage and string.format(" · %.1f%%", entry.usage * 100) or ""
+        local equipped
+        if rankedID and effectID and entry.itemID then
+            equipped = rankedID == (ringRankItem[entry.itemID] or entry.itemID)
+        else
+            equipped = (itemID and itemID == entry.itemID) or (effectID and effectID > 0 and effectID == entry.enchantID)
+                or (current and current == rankName(name))
+        end
+        addRankLine(string.format("%d. %s%s", i, name, usage), equipped)
+    end
+end
+
+function R:AddGemRankings(data, gemID, gemName)
+    if not data then return end
+    local groups = data.gemTables
+    local primary, secondary = groups and groups.primaryGems, groups and groups.secondaryGems
+    if primary and primary[1] then self:AddItemRanking(primary, self.L.primaryGems, gemID, nil, gemName) end
+    if secondary and secondary[1] then self:AddItemRanking(secondary, self.L.secondaryGems, gemID, nil, gemName) end
+    if not (primary and primary[1] or secondary and secondary[1]) and data.gems and data.gems[1] then
+        self:AddItemRanking(data.gems, self.L.gems, gemID, nil, gemName)
+    end
+end
+
 function R:EnchantTooltip(star)
     local enchant = star.enchant
     if not enchant then return end
     GameTooltip:SetOwner(star, "ANCHOR_CURSOR")
     GameTooltip:AddLine(self.L.enchant)
+    local currentText
     if star.enchantState then
         local state = star.enchantState
         local status = state == "match" and self.L.enchantMatch
@@ -244,24 +295,20 @@ function R:EnchantTooltip(star)
             or state == "missing" and self.L.missingEnchant or self.L.enchantUnknown
         GameTooltip:AddLine(status, self:EnchantColor(state))
         local row = star.equippedRow
-        local currentText = star.currentEnchantText
+        currentText = star.currentEnchantText
         if row and ns.GetInspectEnchantText and self.owner then
             currentText = ns.GetInspectEnchantText(row, self.owner.unit)
         end
-        if state ~= "missing" and currentText then
-            GameTooltip:AddLine(self.L.equipped .. ": " .. currentText, 1,1,1, true)
-        end
+        if state == "missing" then currentText = nil end
         GameTooltip:AddLine(" ")
     end
     local list = star.enchantList
     if list and #list > 0 then
-        for i, entry in ipairs(list) do
-            local name = self:ItemLabel(entry.itemID, entry.name)
-            GameTooltip:AddLine(string.format("%d. %s · %.1f%%", i, name, (entry.usage or 0)*100), 1,1,1, true)
-        end
+        local effect = star.currentEnchantID
+        local item = star.enchantState == "match" and enchant.itemID or (ns.EnchantItems and ns.EnchantItems[effect])
+        self:AddItemRanking(list, nil, item, effect, currentText)
     else
-        local name = self:ItemLabel(enchant.itemID, enchant.name)
-        GameTooltip:AddLine(name, 1,1,1, true)
+        addRankLine(self:ItemLabel(enchant.itemID, enchant.name), star.enchantState == "match")
     end
     GameTooltip:Show()
 end

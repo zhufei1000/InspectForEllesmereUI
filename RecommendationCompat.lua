@@ -10,8 +10,8 @@ function C.Number(value)
     return C.Safe(value) and type(value) == "number" and value or nil
 end
 
-function C.Spec(unit)
-    if InCombatLockdown() then return end
+function C.Spec(unit, allowPlayerInCombat)
+    if InCombatLockdown() and not (allowPlayerInCombat and unit == "player") then return end
     local api = C_SpecializationInfo
     if unit == "player" then
         local index = api and api.GetSpecialization and api.GetSpecialization()

@@ -1,5 +1,6 @@
 local _, ns = ...
 local en = {
+    primaryGems="Primary gems", secondaryGems="Secondary gems",
     referenceNote = "Gear recommendations are for reference only!",
     title = "Recommended gear", mythic_plus = "Mythic+", raid = "Raid",
     consumables = "Consumables", embellishment = "Embellishments",
@@ -30,6 +31,7 @@ local en = {
     spellOn = "√", spellOff = "×", updated = "Updated",
 }
 local cn = {
+    primaryGems="主属性宝石", secondaryGems="副属性宝石",
     referenceNote="装备推荐，只作参考！",
     title="推荐装备", mythic_plus="大秘境", raid="团队副本", consumables="消耗品", embellishment="装饰",
     flaskRec="合剂推荐", potionRec="战斗药水推荐", foodRec="食物推荐", embellishmentRec="装饰推荐",
@@ -53,6 +55,7 @@ local cn = {
     spellOn="√", spellOff="×", updated="更新",
 }
 local tw = {
+    primaryGems="主屬性寶石", secondaryGems="副屬性寶石",
     referenceNote="裝備推薦，只作參考！",
     title="推薦裝備", mythic_plus="傳奇鑰石", raid="團隊副本", consumables="消耗品", embellishment="裝飾",
     flaskRec="合劑推薦", potionRec="戰鬥藥水推薦", foodRec="食物推薦", embellishmentRec="裝飾推薦",

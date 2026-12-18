@@ -9,6 +9,30 @@ ROOT=Path(__file__).resolve().parents[1]
 # Public identity and compatibility contract for the QFX GearBrief rename.
 toc_text=(ROOT/"QFXGearBrief.toc").read_text(encoding="utf-8-sig")
 assert "## Title: QFX GearBrief" in toc_text
+
+# Individual Lua fixtures load subsets. Check actual client order separately.
+modules = [line.strip() for line in toc_text.splitlines() if line.strip().endswith(".lua")]
+for path in ROOT.glob("*.lua"):
+    assert modules.count(path.name) == 1, f"Expected one TOC entry for {path.name}"
+for chain in (
+    ("GearItemCache", "GearLevels"),
+    ("GearItemCache", "RecommendationUpgradeItems"),
+    ("DisplayStyles", "Options", "ItemLevel"),
+    ("GearIcons", "ItemLevel"),
+    ("GearIcons", "GearDurability"),
+    ("GearIcons", "GearIconLayout", "GearLevels"),
+    ("DisplayStyles", "GearIconLayout"),
+    ("InspectCore", "GearIconLayout"),
+    ("InspectItems", "InspectUnit"),
+    ("RecommendationCore", "RecommendationPanel", "RecommendationPanelRefresh"),
+    ("RecommendationCore", "RecommendationUpgradeItems"),
+    ("RecommendationUpgradeData", "RecommendationUpgradeItems", "RecommendationUpgradeScoring",
+     "RecommendationUpgrades", "RecommendationUpgradeDisplay"),
+    ("RecommendationCompat", "BagSlotAdapters", "RecommendationUpgradeDisplay"),
+):
+    positions = [modules.index(name + ".lua") for name in chain]
+    assert positions == sorted(positions), f"Out of order TOC entries: {chain}"
+print("PASS root module coverage and TOC load order", flush=True)
 assert not (ROOT/"InspectForEllesmereUI.toc").exists(), "legacy TOC name must not remain in the package root"
 for variable in ("QFXGearBriefDB", "InspectForEllesmereUIDB", "QFXGearBriefCharacterDB", "InspectForEllesmereUICharacterDB"):
     assert variable in toc_text, f"missing SavedVariables declaration: {variable}"

@@ -29,7 +29,6 @@ const BASE = __dirname;
 const PROFILE_DIR = path.join(BASE, '.browser-profile');
 const URLS_FILE = path.join(BASE, 'urls.json');
 const DEFAULT_OUT = path.resolve(BASE, '..', 'in', 'auto');
-const START_URL = 'https://www.archon.gg/wow/builds/classes-and-specs';
 const MIN_SIZE = 50000;
 const NAVIGATION_TIMEOUT_MS = 30000;
 const DATA_TIMEOUT_MS = 10000;
@@ -52,6 +51,7 @@ function parseArgs(argv) {
     const next = () => argv[++i];
     if (a === '--list') args.list = true;
     else if (a === '--force') args.force = true;
+    else if (a === '--confirm-human') args.confirmHuman = true;
     else if (a === '--background') args.background = true;
     else if (a === '--headless') args.headless = true;
     else if (a === '--ci') { args.ci = true; args.headless = true; }
@@ -86,12 +86,16 @@ function loadUrls(args) {
   return urls;
 }
 
-async function isChallenge(page) {
+async function isChallenge(page, response) {
+  // Access denied alone does not mean the user can solve a challenge.
+  if (response?.headers?.()['cf-mitigated'] === 'challenge') return true;
   try {
     return await page.evaluate(() => {
       const t = (document.title || '').toLowerCase();
       const b = (document.body ? document.body.innerText : '').slice(0, 3000).toLowerCase();
-      return t.includes('human verification') || b.includes('one quick check') || b.includes('human and not a bot');
+      return /human verification|just a moment|请稍候|請稍候|人机验证|人機驗證/.test(t)
+        || /one quick check|human and not a bot|verify you are human|验证您是人类|確認您是人類/.test(b)
+        || Boolean(document.querySelector('#challenge-running, #challenge-form, #challenge-stage'));
     });
   } catch {
     return false;
@@ -103,7 +107,7 @@ function restoreWindow() {
   const ps = [
     "$sig = '[DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow); [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr hWnd);';",
     "$u = Add-Type -MemberDefinition $sig -Name U -Namespace W -PassThru;",
-    "Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'Archon|Human Verification|One Quick Check' } | ForEach-Object { $u::ShowWindow($_.MainWindowHandle, 9) | Out-Null; $u::SetForegroundWindow($_.MainWindowHandle) | Out-Null }",
+    "Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'Archon|Human Verification|One Quick Check|Just a moment|请稍候|請稍候' } | ForEach-Object { $u::ShowWindow($_.MainWindowHandle, 9) | Out-Null; $u::SetForegroundWindow($_.MainWindowHandle) | Out-Null }",
   ].join(' ');
   try {
     execFileSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore', timeout: 15000 });
@@ -122,47 +126,78 @@ function parseProxy(value) {
   }
 }
 
-async function waitForHuman(page, timeoutMin, ci = false) {
-  if (ci) {
-    console.log('\nCI MODE: a Cloudflare human check needs a real person; stopping this run.');
-    return false;
-  }
-  const deadline = Date.now() + timeoutMin * 60000;
-  console.log('\n============================================================');
-  console.log('  HUMAN CHECK REQUIRED');
-  console.log('  In the Edge window click: "I am a human and not a bot".');
-  console.log('  (background mode: the window is restored automatically)');
-  console.log('============================================================\n');
-  restoreWindow();
-  while (Date.now() < deadline) {
-    await sleep(2000);
-    if (!(await isChallenge(page))) {
-      await sleep(1500);
-      return true;
+function askHuman(retry) {
+  process.stdin.ref?.();
+  const input = require('node:readline').createInterface({ input: process.stdin, terminal: false });
+  return new Promise(resolve => {
+    input.once('line', answer => {
+      resolve(answer.trim() === 'continue');
+      input.close();
+    });
+    input.once('close', () => {
+      process.stdin.unref?.();
+      resolve(false);
+    });
+    console.log(retry ? 'HUMAN_CHECK pending' : 'HUMAN_CHECK required');
+  });
+}
+
+async function waitForHuman(page, args, mode, ask = askHuman) {
+  if (args.ci || page.isClosed()) return false;
+  const deadline = Date.now() + args.humanTimeoutMin * 60000;
+  console.log('HUMAN CHECK REQUIRED: all workers paused. Complete verification in Edge.');
+  await page.bringToFront().catch(() => {});
+  if (args.background) restoreWindow();
+  let retry = false;
+  while (!page.isClosed() && (args.confirmHuman || Date.now() < deadline)) {
+    if (args.confirmHuman) {
+      if (!(await ask(retry))) return false;
+    } else {
+      await sleep(2000);
     }
+    // Read only the existing tab. An empty document during navigation is not success.
+    if (page.isClosed()) return false;
+    try {
+      const ready = hasPageData(await page.content(), mode);
+      if (ready && !(await isChallenge(page))) {
+        console.log('HUMAN_CHECK resumed');
+        return true;
+      }
+    } catch { /* A navigation can briefly invalidate the document. Stay paused. */ }
+    retry = true;
   }
-  console.log('TIMEOUT: human check not solved.');
   return false;
 }
 
-async function ensureSession(page, args) {
-  await page.goto(START_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
-  if (await isChallenge(page)) {
-    if (!(await waitForHuman(page, args.humanTimeoutMin, args.ci))) return false;
-    await page.goto(START_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
-  }
-  return true;
+function challengeGate(shared, wait, report) {
+  return async (page, mode) => {
+    if (shared.stop) return false;
+    if (shared.challengeOwner) return shared.challengeOwner;
+    shared.challengeOwner = Promise.resolve().then(() => wait(page, mode));
+    report();
+    try {
+      const passed = await shared.challengeOwner;
+      if (!passed) shared.stop = true;
+      return passed;
+    } catch (error) {
+      shared.stop = true;
+      throw error;
+    } finally {
+      shared.challengeOwner = null;
+      report();
+    }
+  };
 }
 
-function hasPageData(html, mode) {
-  if (html.length < MIN_SIZE) return false;
+function hasPageData(html, mode, imported = false) {
+  if (!imported && html.length < MIN_SIZE) return false;
   const script = html.match(NEXT_DATA);
   if (!script) return false;
   try {
     const data = JSON.parse(script[1]);
     if (mode === 'custom') return true;
     const page = data?.props?.pageProps?.page;
-    return Boolean(page && typeof page === 'object' && !Array.isArray(page) && Object.keys(page).length);
+    return Boolean(page?.totalParses && Array.isArray(page.sections) && page.sections.length);
   } catch {
     return false;
   }
@@ -176,32 +211,36 @@ function rateLimitDelay(header) {
 async function loadPage(page, job, onChallenge) {
   const options = { waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT_MS };
   try {
-    let response = await page.goto(job.url, options);
-    for (let check = 0; check < 2; check++) {
-      if (!(await isChallenge(page))) {
-        const status = response?.status();
-        if (status === 404 || status === 410) return { status: 'notfound', reason: `HTTP ${status}` };
-        if (status === 429) {
-          return { status: 'failed', reason: 'HTTP 429', retryAfterMs: rateLimitDelay(response.headers()['retry-after']) };
-        }
-        if (status >= 400) return { status: 'failed', reason: `HTTP ${status}` };
-
-        await page.locator('#__NEXT_DATA__').waitFor({ state: 'attached', timeout: DATA_TIMEOUT_MS }).catch(() => {});
-        if (!(await isChallenge(page))) {
-          const html = await page.content();
-          if (hasPageData(html, job.mode)) return { status: 'ok', html, finalUrl: page.url() };
-          const title = await page.title();
-          if (/could not be found|not found|\b404\b/i.test(title)) {
-            return { status: 'notfound', reason: title };
-          }
-          return { status: 'failed', reason: `missing or invalid page data (${html.length} chars)`, finalUrl: page.url() };
-        }
+    const response = await page.goto(job.url, options);
+    let blocked = await isChallenge(page, response);
+    if (!blocked) {
+      const status = response?.status();
+      if (status === 403) return { status: 'denied', reason: 'HTTP 403：网站拒绝访问，停止自动请求。' };
+      if (status === 404 || status === 410) return { status: 'notfound', reason: 'HTTP ' + status };
+      if (status === 429) {
+        return { status: 'failed', reason: 'HTTP 429', retryAfterMs: rateLimitDelay(response.headers()['retry-after']) };
       }
-      if (!(await onChallenge(page))) return { status: 'challenge', reason: 'human verification timed out' };
-      if (check === 0) response = await page.reload(options);
+      if (status >= 400) return { status: 'failed', reason: 'HTTP ' + status };
+      await page.locator('#__NEXT_DATA__').waitFor({ state: 'attached', timeout: DATA_TIMEOUT_MS }).catch(() => {});
+      blocked = await isChallenge(page);
     }
-    return { status: 'failed', reason: 'page data unavailable after verification' };
+    if (blocked && !(await onChallenge(page, job.mode))) {
+      return { status: 'challenge', reason: 'verification cancelled or unavailable' };
+    }
+    // Keep the confirmed tab intact. Other blocked jobs can rejoin the normal retry queue.
+    const html = await page.content();
+    if (hasPageData(html, job.mode)) return { status: 'ok', html, finalUrl: page.url() };
+    if (/could not be found|not found|\b404\b/i.test(await page.title())) {
+      return { status: 'notfound', reason: await page.title() };
+    }
+    return { status: 'failed', reason: 'missing or invalid page data', finalUrl: page.url() };
   } catch (err) {
+    if (page.isClosed()) throw new Error('Edge tab closed. Collection stopped.');
+    if (await isChallenge(page)) {
+      if (!(await onChallenge(page, job.mode))) return { status: 'challenge', reason: 'verification stopped' };
+      const html = await page.content();
+      if (hasPageData(html, job.mode)) return { status: 'ok', html, finalUrl: page.url() };
+    }
     return { status: 'failed', reason: String(err.message).split('\n')[0] };
   }
 }
@@ -226,8 +265,26 @@ function writeAtomic(file, data) {
   fs.renameSync(partial, file);
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
+function browserOptions(args) {
+  const options = {
+    channel: args.browser === 'chromium' ? undefined : args.browser,
+    headless: args.headless,
+    chromiumSandbox: true,
+    proxy: args.proxy ? parseProxy(args.proxy) : undefined,
+    viewport: null,
+    // Keep Edge's normal browser identity. Playwright's default
+    // --enable-automation flag exposes navigator.webdriver=true, which makes
+    // Cloudflare loop on "verifying you are human" without ever showing the
+    // manual check. With these two options Edge behaves like a normal browser,
+    // so the site's real human verification page can be completed by hand.
+    ignoreDefaultArgs: ['--enable-automation'],
+    args: ['--disable-blink-features=AutomationControlled'],
+  };
+  if (args.background && !args.headless) options.args.push('--start-minimized');
+  return options;
+}
+
+async function main(args = parseArgs(process.argv.slice(2)), browser = chromium) {
   let urls = loadUrls(args);
   if (args.url) {
     if (!args.file) { console.error('--url requires --file'); process.exit(2); }
@@ -251,35 +308,26 @@ async function main() {
 
   console.log(`target: ${urls.length} pages -> ${args.out}`);
   console.log(`delay: ${args.minDelay}-${args.maxDelay}s, human timeout: ${args.humanTimeoutMin}min`);
-  console.log(`launching ${args.browser} (${args.headless ? 'headless' : 'headful'}${args.proxy ? ', via proxy' : ''}, persistent profile)...`);
-
-  const launchArgs = ['--disable-blink-features=AutomationControlled'];
-  if (args.background && !args.headless) launchArgs.push('--start-minimized');
-  const ctx = await chromium.launchPersistentContext(PROFILE_DIR, {
-    channel: args.browser === 'chromium' ? undefined : args.browser,
-    headless: args.headless,
-    proxy: args.proxy ? parseProxy(args.proxy) : undefined,
-    viewport: { width: 1500, height: 940 },
-    locale: 'en-US',
-    args: launchArgs,
+  // Cached pages count towards completion but never prove the current browser can fetch.
+  const pending = urls.filter(({file, url, mode}) => {
+    const entry = manifest.pages[file];
+    if (args.force || entry?.url !== url || !entry.fetchedAt || !['ok', 'skipped'].includes(entry.status)) return true;
+    const dest = path.join(args.out, file);
+    if (!fs.existsSync(dest)) return true;
+    const data = fs.readFileSync(dest);
+    return crypto.createHash('sha256').update(data).digest('hex') !== entry.sha256
+      || !hasPageData(data.toString('utf8'), mode, entry.source === 'manual');
   });
-  if (args.background) {
-    console.log('background mode: browser is minimized; a human check restores it automatically.');
+  const skipped = urls.length - pending.length;
+  console.log('已校验本地页面 ' + skipped + '，待采集 ' + pending.length);
+  if (!pending.length) {
+    console.log('所有页面已齐，无需打开浏览器。');
+    return;
   }
-  const page = ctx.pages()[0] || (await ctx.newPage());
-
-  if (!(await ensureSession(page, args))) {
-    await ctx.close();
-    console.error('session not ready, aborting.');
-    process.exit(3);
-  }
-  const workerCount = Math.min(args.workers, urls.length);
-  console.log(`session ok, starting shared queue with ${workerCount} worker(s).`);
-  console.log('');
-
-  const summary = { ok: 0, skipped: 0, failed: 0, notfound: 0 };
+  const workerCount = Math.min(args.workers, pending.length);
+  const summary = { ok: 0, skipped, failed: 0, notfound: 0 };
   const confirmed = new Set();
-  const counts = { queued: urls.length, active: 0, retry: 0 };
+  const counts = { queued: pending.length, active: 0, retry: 0 };
   const recentPageTimes = [];
   const nextRequestAt = Array(workerCount).fill(0);
   const t0 = Date.now();
@@ -291,7 +339,7 @@ async function main() {
 
   function reportProgress() {
     const failed = summary.failed + summary.notfound;
-    const done = confirmed.size + failed;
+    const done = skipped + confirmed.size + failed;
     const left = urls.length - done;
     const elapsed = Math.round((Date.now() - t0) / 1000);
     const averageMs = recentPageTimes.length
@@ -305,23 +353,8 @@ async function main() {
     console.log(`PROGRESS ${done}/${urls.length} elapsed=${elapsed}s eta=${eta}s ok=${summary.ok} skipped=${summary.skipped} failed=${failed} queued=${counts.queued} active=${counts.active} retry=${counts.retry} waiting=${waitingForHuman}`);
   }
 
-  async function handleChallenge(target) {
-    if (shared.stop) return false;
-    if (shared.challengeOwner) return shared.challengeOwner;
-    shared.challengeOwner = (async () => {
-      await target.bringToFront().catch(() => {});
-      return waitForHuman(target, args.humanTimeoutMin, args.ci);
-    })();
-    reportProgress();
-    try {
-      const passed = await shared.challengeOwner;
-      if (!passed) shared.stop = true;
-      return passed;
-    } finally {
-      shared.challengeOwner = null;
-      reportProgress();
-    }
-  }
+  const handleChallenge = challengeGate(shared,
+    (page, mode) => waitForHuman(page, args, mode), reportProgress);
 
   async function waitForTurn(readyAt = 0) {
     while (!shared.stop) {
@@ -351,17 +384,6 @@ async function main() {
         const { url, file, specID, mode, category } = job;
         const dest = path.join(args.out, file);
         const tag = `[w${index + 1} round ${round}] ${file}`;
-        const cached = !args.force && fs.statSync(dest, { throwIfNoEntry: false });
-        if (cached?.size >= MIN_SIZE && hasPageData(fs.readFileSync(dest, 'utf8'), mode)) {
-          summary.skipped++;
-          confirmed.add(file);
-          manifest.pages[file] = { ...manifest.pages[file], url, status: 'skipped', size: cached.size };
-          console.log(`${tag} -> skip (valid saved page)`);
-          saveManifest(manifestFile, manifest);
-          reportProgress();
-          continue;
-        }
-
         const requestStarted = Date.now();
         counts.active++;
         console.log(`${tag} -> ${url}`);
@@ -388,7 +410,10 @@ async function main() {
           console.log(`${tag} -> ok`);
         } else {
           let status = result.status;
-          if (status === 'failed' && round <= RETRY_DELAYS_MS.length && !shared.stop) {
+          if (status === 'denied') {
+            shared.stop = true;
+            summary.failed++;
+          } else if (status === 'failed' && round <= RETRY_DELAYS_MS.length && !shared.stop) {
             status = 'retry';
             retry.push(job);
             counts.retry++;
@@ -416,10 +441,7 @@ async function main() {
     return retry;
   }
 
-  const pages = [page];
-  let jobs = urls;
-  try {
-    for (let i = 1; i < workerCount; i++) pages.push(await ctx.newPage());
+  async function runBatch(jobs) {
     for (let round = 1; jobs.length && !shared.stop; round++) {
       if (round > 1) {
         shared.waitUntil = Math.max(shared.waitUntil, Date.now() + RETRY_DELAYS_MS[round - 2]);
@@ -428,6 +450,26 @@ async function main() {
       reportProgress();
       jobs = await runRound(jobs, round);
     }
+  }
+
+  const pages = [];
+  console.log('先用一个标签页采集首个缺页，数据和清单保存成功后再开启并发。');
+  const ctx = await browser.launchPersistentContext(PROFILE_DIR, browserOptions(args));
+  try {
+    pages.push(ctx.pages()[0] || await ctx.newPage());
+    const [first, ...rest] = pending;
+    await runBatch([first]);
+    if (shared.stop || !confirmed.has(first.file)) {
+      console.error('首个数据页采集未成功，没有打开其他标签页。');
+      process.exitCode = shared.stop ? 4 : 5;
+      return;
+    }
+    if (rest.length) {
+      const limit = Math.min(workerCount, rest.length);
+      console.log('首个数据页已保存，继续使用 ' + limit + ' 个标签页。');
+      for (let i = 1; i < limit; i++) pages.push(await ctx.newPage());
+      await runBatch(rest);
+    }
   } finally {
     await ctx.close();
   }
@@ -435,7 +477,7 @@ async function main() {
   const mins = ((Date.now() - t0) / 60000).toFixed(1);
   console.log(`\ndone in ${mins} min: ok=${summary.ok} skipped=${summary.skipped} failed=${summary.failed} notfound=${summary.notfound}`);
   console.log(`manifest: ${manifestFile}`);
-  const missing = urls.filter((job) => !confirmed.has(job.file));
+  const missing = pending.filter((job) => !confirmed.has(job.file));
   if (missing.length) {
     console.error(`采集未齐：缺 ${missing.length}/${urls.length} 页。已采集的网页会保留。`);
     for (const { file } of missing) {
@@ -446,7 +488,8 @@ async function main() {
   }
 }
 
-main().catch((e) => {
+module.exports = { browserOptions, isChallenge, challengeGate, waitForHuman, loadPage, main, askHuman };
+if (require.main === module) main().catch((e) => {
   console.error('fatal:', e);
   process.exitCode = 1;
 });

@@ -27,7 +27,7 @@ function m:IsShown() return not self.hidden end
 function m:IsForbidden() return false end
 function m:SetWidth(width) self.width = width end
 function m:SetSize(width, height) self.width, self.height = width, height end
-function m:SetFont(_, size) self.size = size end
+function m:SetFont(_, size, flags) self.size, self.flags = size, flags end
 function m:SetPoint(point, anchor, relative, x, y) self.point, self.anchor, self.relative, self.x, self.y = point, anchor, relative, x, y end
 function m:SetTextColor(r,g,b) self.red, self.green, self.blue = r,g,b end
 function m:SetScript(event, fn) self[event] = fn end
@@ -102,7 +102,7 @@ function GameTooltip:AddDoubleLine(left,right)
     GameTooltipTextLeft2:SetText(left)
 end
 for _, file in ipairs({"libs/LibStub","libs/LibEvent","libs/LibSchedule","libs/LibItemInfo","libs/QFXWidgets",
-    "locales/enUS","locales/zhCN","locales/zhTW","locales/ruRU","Options","ItemLevel","InspectCore",
+    "locales/enUS","locales/zhCN","locales/zhTW","locales/ruRU","DisplayStyles","Options","GearItemCache","GearIcons","ItemLevel","GearDurability","InspectCore","GearIconLayout",
     "GearLevels","MouseInspect","InspectFonts","ManagerBridge","SettingsWindow"}) do
     assert(loadfile(file..".lua"))("QFXGearBrief", ns)
 end
@@ -124,7 +124,19 @@ local fetch=media.Fetch
 media.Fetch=function() error("provider removed") end
 assert(#ns.InspectFontChoices()==2)
 media.Fetch=fetch
-QFXGearBriefDB = {EnableItemLevelTrade=false}
+do
+    for _, bag in ipairs({true,false}) do
+        QFXGearBriefDB = {ShowBagSlotString=bag, ShowItemSlotString=not bag}
+        e:event("VARIABLES_LOADED")
+        assert(QFXGearBriefDB.EnableSlotText and QFXGearBriefDB.EnableSlotTextBag==bag
+            and QFXGearBriefDB.EnableSlotTextBank~=bag)
+        QFXGearBriefDB.EnableSlotText=false
+        QFXGearBriefDB.EnableSlotTextBag=not bag
+        e:event("VARIABLES_LOADED")
+        assert(not QFXGearBriefDB.EnableSlotText and QFXGearBriefDB.EnableSlotTextBag~=bag)
+    end
+end
+QFXGearBriefDB = {EnableItemLevelTrade=false, ShowItemSlotString=false}
 e:event("VARIABLES_LOADED")
 UISpecialFrames = {}
 C_AddOns = {GetAddOnMetadata = function() return "test" end}
@@ -136,7 +148,11 @@ function W:DualRow(parent, y, left, right)
     if left.destination then shortcuts[left.destination] = right.onClick end
     controls[left.text] = left
     if right then controls[right.text] = right end
-    return row(self, parent, y, left, right)
+    local frame, height = row(self, parent, y, left, right)
+    if left.type=="color" then left.testSwatch=frame._leftRegion._control end
+    if right and right.type=="color" then right.testSwatch=frame._rightRegion._control end
+    left.testFrame, left.testRight = frame, right
+    return frame, height
 end
 ns.SettingsFrame:OnShow()
 assert(ns.SettingsFrame.launcher and not QFXGearBriefSettingsWindow)
@@ -158,7 +174,9 @@ do
     local first = dialog
     first.editBox:SetText("changed")
     window.commandButton:OnClick()
-    assert(dialog == first and dialog:IsShown() and dialog.editBox:GetText() == "/gearbrief")
+    assert(dialog ~= first and dialog:IsShown() and not first:IsShown()
+        and dialog.editBox:GetText() == "/gearbrief",
+        "each open gets a fresh command dialog with the current command text")
     dialog:Close()
     assert(not dialog:IsShown())
     W.CopyDialog = copy
@@ -167,13 +185,60 @@ local valid, missing = ns.QFXWidgets:ValidateAddonWindow(window)
 assert(valid, table.concat(missing,", "))
 assert(window.active=="quick" and not window.pages.panel and routed==0)
 assert(not controls[ns.L.UpgradeThreshold])
-for _,key in ipairs({"itemlevel","durability","progress","enchants","gems","panel"}) do
+for _,key in ipairs({"itemlevel","slots","durability","progress","enchants","gems","panel"}) do
     shortcuts[key]()
     assert(window.active==key and window.nav.buttons[key]._selected)
+end
+do
+    local odd = controls[ns.L.EnableItemLevelInspect]
+    assert(odd and odd.testFrame and odd.testRight and odd.testRight._qfxEmptyCell
+        and odd.testRight.type == "label" and odd.testRight.text == "",
+        "the odd narrow toggle gets the shared empty right cell")
+    local oddFrame = odd.testFrame
+    assert(oddFrame._leftRegion.width == math.floor(oddFrame.width / 2)
+        and oddFrame._rightRegion.width == math.floor(oddFrame.width / 2)
+        and oddFrame._leftRegion._control and not oddFrame._rightRegion._control,
+        "odd narrow row keeps its control in the left half-column and leaves the right cell empty")
+    local pairedFrame = controls[ns.L.EnableItemLevelPaperDoll].testFrame
+    assert(pairedFrame._leftRegion.width == math.floor(pairedFrame.width / 2)
+        and pairedFrame._rightRegion._control,
+        "the preceding paired row keeps both columns")
+    for _,cfg in pairs(controls) do
+        if cfg.wide and cfg.testFrame then
+            assert(cfg.testFrame._leftRegion.width == cfg.testFrame.width and cfg.testRight == nil,
+                "intentionally wide rows still span both columns")
+        end
+    end
 end
 ns.OpenNativeSettings("mouse")
 assert(window.active=="itemlevel")
 ns.OpenNativeSettings("upgrades")
+do
+    local master = controls[ns.L.EnableSlotText]
+    local toggle = controls[ns.L.EnableItemLevelBag]
+    assert(master.type=="toggle" and not master.getValue() and W:IsDisabled(toggle))
+    master.setValue(true)
+    assert(toggle.getValue() and not W:IsDisabled(toggle))
+    assert(not ns.GetSetting("EnableSlotTextTrade"))
+    toggle.setValue(false)
+    assert(not ns.GetSetting("EnableSlotTextBag") and ns.GetSetting("EnableItemLevelBag"))
+    toggle.setValue(true)
+    combat = true
+    toggle.setValue(false)
+    assert(toggle.getValue() and W:IsDisabled(toggle))
+    combat = false
+end
+do
+    local position, size, level = controls[ns.L.UpgradeArrowPoint], controls[ns.L.UpgradeArrowSize], controls[ns.L.UpgradeArrowLevel]
+    assert(position.getValue()=="AUTO" and #position.order==10 and size.getValue()==21 and level.getValue()==1)
+    position.setValue("LEFT")
+    size.setValue(24)
+    level.setValue(4)
+    combat = true
+    level.setValue(2)
+    assert(position.getValue()=="LEFT" and size.getValue()==24 and level.getValue()==4)
+    combat = false
+end
 local threshold = controls[ns.L.UpgradeThreshold]
 threshold.setValue(2.5)
 combat = true
@@ -183,7 +248,7 @@ combat = false
 SlashCmdList.QFXGearBrief("manager")
 assert(routed==1)
 local quickMaster = controls[ns.L.EnableItemLevel]
-for _,key in ipairs({"itemlevel","durability","progress","enchants","gems","panel","upgrades","quick"}) do
+for _,key in ipairs({"itemlevel","slots","durability","progress","enchants","gems","panel","upgrades","quick"}) do
     assert(ns.OpenNativeSettings(key) and window.active==key and window.pages[key].scroll)
     combat=true
     window:OnEvent("PLAYER_REGEN_DISABLED")
@@ -213,7 +278,10 @@ PaperDollFrame:OnShow()
 assert(CharacterHeadSlot.font.text==450)
 ns.SetSetting("ItemLevelAnchorPoint","RIGHT")
 ns.SetSetting("ItemLevelFontSize",16)
-ns.SetSetting("ShowColoredItemLevelString",true)
+local colorMode=controls[ns.L.ShowColoredItemLevelString]
+assert(colorMode.type=="dropdown" and colorMode.getValue()=="TRACK")
+colorMode.setValue("QUALITY")
+assert(db.ShowColoredItemLevelString==true and colorMode.getValue()=="QUALITY")
 assert(CharacterHeadSlot.font.point=="RIGHT" and CharacterHeadSlot.font.size==16 and CharacterHeadSlot.font.red==0.3)
 assert(not db.PaperDollItemLevelOutsideString and db.InspectNameFont=="default" and db.InspectItemFont=="default")
 CharacterHandsSlot,CharacterMainHandSlot,CharacterSecondaryHandSlot=CreateFrame(),CreateFrame(),CreateFrame()
@@ -322,14 +390,29 @@ do
     HandleModifiedItemClick = function(value) inserted = value end
     gem:OnClick()
     assert(inserted=="|Hitem:1234|h[Gem]|h")
+    combat, inserted = true, nil
+    gem:OnLeave()
+    gem:OnEnter()
+    gem:OnClick()
+    assert(GameTooltip:IsOwned(gem) and GameTooltip.link=="item:1234" and not inserted)
+    GameTooltip.IsForbidden = function() return true end
+    effect:OnEnter()
+    assert(GameTooltip:IsOwned(gem))
+    GameTooltip.IsForbidden = nil
     C_Item.GetItemInfo, IsModifiedClick, HandleModifiedItemClick = getInfo, nil, nil
     empty:OnEnter()
     gem:OnLeave()
     assert(GameTooltip.text=="Prismatic socket" and GameTooltip:IsOwned(empty))
     effect:OnEnter()
     assert(GameTooltip.link==equipped and GameTooltip.caption=="+20 Haste")
+    local hyperlink = GameTooltip.SetHyperlink
+    GameTooltip.SetHyperlink = function() error("unavailable") end
+    effect:OnEnter()
+    assert(GameTooltip.text=="+20 Haste")
+    GameTooltip.SetHyperlink = hyperlink
     effect:OnLeave()
     assert(GameTooltip.hidden)
+    combat=false
     assert(icons[1].anchor==top and icons[1].x==3 and icons[2].x==0)
     ns.SetSetting("EnableItemLevel",false)
     assert(top.hidden and not track.hidden and not icons[1].hidden and not enchant.hidden)
@@ -351,6 +434,14 @@ do
     ns.SetSetting("PaperDollOutsideTrack",true)
     assert(not track.hidden and top.anchor==track and top.x==0 and icons[1].anchor==top)
     assert(calls==2 and enchant.green==1)
+    combat=true
+    e:event("PLAYER_REGEN_DISABLED")
+    PaperDollFrame:OnShow()
+    e:event("UNIT_INVENTORY_CHANGED","player")
+    assert(not top.hidden and not track.hidden and not icons[1].hidden and not enchant.hidden)
+    assert(top.text==450 and track.text==rank and enchant.text=="20Haste")
+    combat=false
+    e:event("PLAYER_REGEN_ENABLED")
     ns.SetSetting("PaperDollSockets",false)
     assert(icons[1].hidden and icons[2].hidden)
     ns.SetSetting("PaperDollSockets",true)
@@ -361,6 +452,34 @@ do
     assert(track.y==0 and enchant.hidden)
     ns.SetSetting("PaperDollEnchant",true)
     assert(track.y==11 and enchant.y==-11 and not enchant.hidden)
+    ns.SetSetting("ProgressFontSize",18)
+    assert(top.size==20 and track.size==18 and track.y==11 and top.anchor==track,
+        "character progress can change font size independently of the item level")
+    ns.SetSetting("ProgressAnchorPoint","CENTER")
+    assert(track.point=="CENTER" and track.anchor==CharacterHeadSlot and track.relative=="CENTER"
+        and track.x==0 and track.y==0 and track.size==18,
+        "a fixed character progress anchor positions progress independently")
+    assert(top.point=="LEFT" and top.anchor==CharacterHeadSlot and top.relative=="RIGHT" and top.x==8 and top.y==11,
+        "the item level keeps its automatic outward position when progress moves away")
+    ns.SetSetting("ProgressFontSize",8)
+    assert(track.size==8 and top.size==20 and track.point=="CENTER")
+    ns.SetSetting("ProgressAnchorPoint","AUTO")
+    ns.SetSetting("ProgressFontSize","DEFAULT")
+    assert(track.size==20 and track.point=="LEFT" and track.anchor==CharacterHeadSlot and track.relative=="RIGHT"
+        and track.x==8 and top.anchor==track and top.x==0,
+        "automatic progress and follow-level size restore the original paired layout")
+    ns.SetSetting("PaperDollLevelFontSize",19)
+    assert(top.size==19 and track.size==19 and top.anchor==track,
+        "the character panel item level font size can be overridden outside too")
+    ns.SetSetting("PaperDollLevelFontSize","DEFAULT")
+    assert(top.size==20 and track.size==20 and top.anchor==track)
+    ns.SetSetting("PaperDollLevelPoint","TOPRIGHT")
+    assert(top.point=="TOPRIGHT" and top.anchor==CharacterHeadSlot and top.relative=="TOPRIGHT"
+        and top.x==-2 and top.y==-2 and track.anchor==CharacterHeadSlot and track.point=="LEFT",
+        "an explicit outside item level anchor moves only the level number")
+    ns.SetSetting("PaperDollLevelPoint","DEFAULT")
+    assert(top.anchor==track and top.x==0 and track.y==11,
+        "default character position restores the original outside pairing")
     ns.SetSetting("ItemLevelFontSize",16)
     ns.SetSetting("PaperDollItemLevelOutsideString",false)
     assert(track==fonts[2] and #fonts==2)
@@ -370,6 +489,19 @@ do
     assert(enchant.green==1 and enchant.red==0,"Character-panel enchants use green in every item-level mode")
     assert(not icons[1].hidden and not icons[2].hidden and icons[1].anchor==track and icons[1].x==3
         and icons[2].anchor==icons[1] and top.width==0,"Inside mode keeps gems behind the upgrade-track row")
+    local topPoint, topAnchor, topRelative, topX, topY = top.point, top.anchor, top.relative, top.x, top.y
+    ns.SetSetting("ProgressAnchorPoint","BOTTOM")
+    ns.SetSetting("ProgressFontSize",14)
+    assert(track.point=="BOTTOM" and track.anchor==CharacterHeadSlot and track.relative=="BOTTOM"
+        and track.x==0 and track.y==2 and track.size==14,
+        "inside-layout progress can use a fixed anchor and its own size")
+    assert(top.point==topPoint and top.anchor==topAnchor and top.relative==topRelative
+        and top.x==topX and top.y==topY and top.size==16,
+        "moving inside-layout progress does not move the item level")
+    ns.SetSetting("ProgressAnchorPoint","AUTO")
+    ns.SetSetting("ProgressFontSize","DEFAULT")
+    assert(track.size==math.min(13,top.size) and track.point=="LEFT" and track.x==7 and track.y==7.5 and top.y==topY,
+        "automatic inside progress returns to its original side layout and capped inherited size")
     ns.SetSetting("PaperDollEnchant",false)
     assert(enchant.hidden and not track.hidden and track.y==0,"Without enchant information, upgrade progress centers by itself")
     assert(icons[1].anchor==track and icons[1].x==3,"Gems follow the centered upgrade-track row")
@@ -384,8 +516,15 @@ do
     ns.SetSetting("PaperDollOutsideTrack",true)
     assert(not enchant.hidden and not track.hidden and calls==2 and track.y==7.5 and enchant.y==-7.5)
     assert(icons[1].anchor==track and icons[1].x==3 and icons[1].y==0,"Gems join the full top row ahead of the lower enchant row")
+    combat=true
+    equipped=nil
+    e:event("PLAYER_EQUIPMENT_CHANGED",1)
+    assert(top.hidden and track.hidden and enchant.hidden and icons[1].hidden and icons[2].hidden)
     equipped="item:112:0"
     e:event("UNIT_INVENTORY_CHANGED","player")
+    assert(not top.hidden and not track.hidden and track.text=="[1/6]" and enchant.text==ns.L.PaperDollNoEnchant)
+    combat=false
+    e:event("PLAYER_REGEN_ENABLED")
     assert(not enchant.hidden and enchant.text==ns.L.PaperDollNoEnchant and enchant.red==1 and enchant.green==0
         and top.green==.50 and track.text=="[1/6]",
         "Missing enchants stay visible in red when item level sits inside the icon")
@@ -421,9 +560,11 @@ do
         and badge.width==20 and badge.height==20 and not badge.hidden,
         "Right-hand quality artwork sits outward before the enchant text without overlapping the gear icon")
     ns.PaintGearLevel(rightSlot,"PaperDoll","item:112:7993:",nil,nil,10)
+    combat=true
     badge.detailTarget:OnEnter()
     assert(GameTooltip.link=="item:243983" and rightEnchant.detailTarget.link==GameTooltip.link)
     badge.detailTarget:OnLeave()
+    combat=false
     GameTooltip:Show()
     ns.PaintGearLevel(rightSlot,"PaperDoll","item:112:0:",nil,nil,10)
     assert(rightEnchant.detailTarget.hidden and badge.detailTarget.hidden)
@@ -578,18 +719,171 @@ do
     ns.SetSetting("EnableItemLevelBag",true)
     assert(not level.hidden)
     INVTYPE_HEAD = "Head"
-    ns.SetSetting("ShowItemSlotString",false)
-    ns.SetSetting("ShowItemSlotString",true)
+    ns.SetSetting("EnableSlotTextBank",false)
+    ns.SetSetting("EnableSlotTextBank",true)
+    ns.SetSetting("EnableSlotTextBag",false)
+    ns.SetSetting("EnableSlotTextBag",true)
     local label = bag.font
     assert(label~=level and label.text=="Head" and not label.hidden)
-    ns.SetSetting("ShowItemSlotString",false)
+    ns.SetSetting("EnableSlotTextBank",false)
+    assert(not label.hidden and not level.hidden and bank.font.hidden)
+    ns.SetSetting("EnableSlotTextBag",false)
     assert(label.hidden and not level.hidden and bank.font.hidden)
-    ns.SetSetting("ShowItemSlotString",true)
+    ns.SetSetting("EnableSlotTextBank",true)
+    assert(label.hidden and not bank.font.hidden)
+    ns.SetSetting("EnableSlotText",false)
+    assert(label.hidden and bank.font.hidden and not level.hidden)
+    ns.SetSetting("EnableSlotText",true)
+    assert(label.hidden and not bank.font.hidden and not ns.GetSetting("EnableSlotTextBag"))
+    ns.SetSetting("EnableSlotTextBag",true)
     assert(not label.hidden and not bank.font.hidden)
+    ns.SetSetting("EnableItemLevel",false)
+    assert(level.hidden and bankLevel.hidden and not label.hidden and not bank.font.hidden)
+    local fresh=CreateFrame()
+    ns.PaintGearLevel(fresh,"Bag",link)
+    assert(fresh.font.text=="Head" and not fresh.font.hidden)
+    ns.SetSetting("EnableItemLevel",true)
+    for _, kind in ipairs({"PaperDoll","Inspect"}) do
+        local icon, count=CreateFrame(), 0
+        function icon:CreateFontString()
+            count=count+1
+            return m.CreateFontString(self)
+        end
+        ns.PaintGearLevel(icon,kind,link)
+        assert(count<=1 and (not icon.font or icon.font.text~="Head"),kind)
+    end
     ns.PaintGearLevel(bag,"Bag","item:101:0")
     assert(label.hidden and level.hidden)
     INVTYPE_HEAD = nil
     bag.font,bank.font = level,bankLevel
+end
+do
+    local function trackedButton()
+        local target, fonts = CreateFrame(), {}
+        function target:CreateFontString()
+            local text = m.CreateFontString(self)
+            fonts[#fonts + 1] = text
+            return text
+        end
+        return target, fonts
+    end
+    local bagButton, bagFonts = trackedButton()
+    local bankButton, bankFonts = trackedButton()
+    INVTYPE_HEAD = "Head"
+    ns.SetSetting("ItemLevelAnchorPoint", "TOPLEFT")
+    ns.SetSetting("ItemLevelFontSize", 12)
+    ns.SetSetting("SlotTextAnchorPoint", "BOTTOMLEFT")
+    ns.SetSetting("SlotTextFontSize", 10)
+    ns.PaintGearLevel(bagButton, "Bag", "item:102:0")
+    ns.PaintGearLevel(bankButton, "Bank", "item:102:0")
+    local bagLevel, bankLevel = bagFonts[2], bankFonts[2]
+    local bagSlot, bankSlot = bagFonts[1], bankFonts[1]
+    assert(bagLevel.text == 501 and bagSlot.text == "Head" and bagLevel.size == 12 and bagSlot.size == 10)
+    assert(bagLevel.point == "TOPLEFT" and bagSlot.point == "BOTTOMLEFT")
+    assert(bagSlot.flags == nil and bankSlot.flags == nil, "slot names default to no outline")
+    assert(bagLevel.flags == "OUTLINE" and bankLevel.flags == "OUTLINE", "item level numbers keep their own outline")
+    local outline = controls[ns.L.SlotTextOutline]
+    assert(outline and outline.type == "dropdown" and outline.getValue() == "NONE")
+    ns.SetSetting("SlotTextOutline", "THIN")
+    assert(outline.getValue() == "THIN" and bagSlot.flags == "OUTLINE" and bankSlot.flags == "OUTLINE"
+        and bagLevel.flags == "OUTLINE", "thin outline repaints slot names without touching item levels")
+    ns.SetSetting("SlotTextOutline", "THICK")
+    assert(outline.getValue() == "THICK" and bagSlot.flags == "THICKOUTLINE"
+        and bankSlot.flags == "THICKOUTLINE" and bagLevel.flags == "OUTLINE",
+        "thick outline repaints every slot name in place")
+    local freshButton, freshFonts = trackedButton()
+    ns.PaintGearLevel(freshButton, "Bag", "item:102:0")
+    assert(freshFonts[1].flags == "THICKOUTLINE" and freshFonts[2].flags == "OUTLINE",
+        "a freshly painted slot name follows the shared outline setting")
+    ns.SetSetting("SlotTextOutline", "NONE")
+    assert(outline.getValue() == "NONE" and bagSlot.flags == nil and bankSlot.flags == nil
+        and freshFonts[1].flags == nil and bagLevel.flags == "OUTLINE")
+    local picker=controls[ns.L.SlotTextColor]
+    assert(picker.type=="color" and not W:IsDisabled(picker))
+    local pickerCalls={}
+    local pickerFrame=CreateFrame("Frame")
+    pickerFrame.Border,pickerFrame.Header,pickerFrame.Footer=CreateFrame("Frame"),CreateFrame("Frame"),CreateFrame("Frame")
+    pickerFrame.SetFrameStrata=function(self,strata) pickerCalls.strata=strata end
+    pickerFrame.SetFrameLevel=function(self,level) pickerCalls.level=level end
+    pickerFrame.SetClampedToScreen=function(self,clamped) pickerCalls.clamped=clamped end
+    pickerFrame.IsShown=function(self) return self.shown==true end
+    pickerFrame.SetupColorPickerAndShow=function(self,cfg) self.cfg=cfg; self.shown=true end
+    pickerFrame.GetColorRGB=function() return 0,0.4,1 end
+    pickerFrame.OnOkay=function(self) self.cfg.swatchFunc(); self.shown=false end
+    pickerFrame.OnCancel=function(self) self.cfg.cancelFunc(); self.shown=false end
+    ColorPickerFrame=pickerFrame
+    COLOR_PICKER,OKAY,CANCEL="Color Picker","OKAY","CANCEL"
+    picker.testSwatch:OnClick()
+    assert(pickerCalls.strata=="FULLSCREEN_DIALOG" and pickerCalls.clamped==true
+        and pickerCalls.level==picker.testSwatch:GetFrameLevel()+10 and pickerFrame.cfg,
+        "the color picker must open above the full-screen-dialog settings window")
+    assert(pickerFrame._qfxGearBriefStyled and pickerFrame.Border.hidden and pickerFrame.Header.hidden
+        and pickerFrame.Footer.hidden,"the picker uses QFX chrome instead of the Blizzard dialog skin")
+    assert(pickerFrame._qfxTitle and pickerFrame._qfxTitle.text=="Color Picker"
+        and pickerFrame._qfxConfirm and pickerFrame._qfxCancel and pickerFrame._qfxClose)
+    assert(pickerFrame.point=="TOPRIGHT" and pickerFrame.anchor==picker.testSwatch
+        and pickerFrame.relative=="TOPLEFT" and pickerFrame.x==-10 and pickerFrame.y==8,
+        "the picker opens beside the clicked swatch")
+    pickerFrame.cfg.swatchFunc()
+    assert(db.SlotTextColor=="0066ff" and bagSlot.red==0 and bankSlot.green==0.4 and bagSlot.blue==1)
+    pickerFrame._qfxCancel:OnClick()
+    assert(not pickerFrame:IsShown() and bagSlot.red==1 and bankSlot.green==1,
+        "the QFX cancel button restores the previous color and closes the picker")
+    picker.testSwatch:OnClick()
+    pickerFrame.cfg.swatchFunc()
+    pickerFrame._qfxConfirm:OnClick()
+    assert(not pickerFrame:IsShown() and db.SlotTextColor=="0066ff",
+        "the QFX confirm button keeps the previewed color and closes the picker")
+    ns.SetSetting("SlotTextColor","ffffff")
+    assert(bagSlot.red==1 and bagSlot.green==1 and bagSlot.blue==1)
+    ColorPickerFrame,COLOR_PICKER,OKAY,CANCEL=nil,nil,nil,nil
+    ns.SetSetting("SlotTextAnchorPoint", "TOPRIGHT")
+    ns.SetSetting("SlotTextFontSize", 14)
+    assert(bagSlot.point == "TOPRIGHT" and bagSlot.y == -2 and bagSlot.size == 14
+        and bankSlot.point == "TOPRIGHT" and bankSlot.size == 14,
+        "the general slot text position and size refresh every location")
+    ns.SetSetting("SlotTextAnchorPoint", "BOTTOMLEFT")
+    ns.SetSetting("SlotTextFontSize", 10)
+    local writes, setFont = 0, bankSlot.SetFont
+    bankSlot.SetFont = function(...) writes = writes + 1; return setFont(...) end
+    local oldBankText = bankSlot.SetText
+    bankSlot.SetText = function(...) writes = writes + 1; return oldBankText(...) end
+    ns.SetSetting("ItemLevelAnchorPointBag", "BOTTOMRIGHT")
+    ns.SetSetting("ItemLevelFontSizeBag", 18)
+    assert(bagLevel.point == "BOTTOMRIGHT" and bagLevel.x == -2 and bagLevel.y == 2 and bagLevel.size == 18,
+        "the bag item level has its own position and font size")
+    assert(bankLevel.point == "TOPLEFT" and bankLevel.size == 12,
+        "overriding bag items does not move or resize bank item levels")
+    assert(writes==0,"bag-only settings must not redraw bank labels")
+    bankSlot.SetFont, bankSlot.SetText = setFont, oldBankText
+    ns.SetSetting("ItemLevelAnchorPointBank", "CENTER")
+    ns.SetSetting("ItemLevelFontSizeBank", 9)
+    assert(bankLevel.point == "CENTER" and bankLevel.x == 0 and bankLevel.y == 0 and bankLevel.size == 9,
+        "the bank item level has an independent anchor and size")
+    assert(bagLevel.point == "BOTTOMRIGHT" and bagLevel.size == 18,
+        "changing the bank style keeps the bag style intact")
+    ns.SetSetting("SlotTextAnchorPointBag", "TOPRIGHT")
+    ns.SetSetting("SlotTextFontSizeBag", 17)
+    assert(bagSlot.point == "TOPRIGHT" and bagSlot.x == -2 and bagSlot.y == -2 and bagSlot.size == 17,
+        "bag slot names can be positioned and resized independently")
+    assert(bankSlot.point == "BOTTOMLEFT" and bankSlot.size == 10,
+        "the bag slot style does not leak into bank slot names")
+    ns.SetSetting("SlotTextAnchorPointBank", "CENTER")
+    ns.SetSetting("SlotTextFontSizeBank", 9)
+    assert(bankSlot.point == "CENTER" and bankSlot.size == 9 and bagSlot.size == 17,
+        "each bank's slot text style stands on its own")
+    for _, key in ipairs({"ItemLevelAnchorPointBag", "ItemLevelFontSizeBag", "ItemLevelAnchorPointBank",
+        "ItemLevelFontSizeBank", "SlotTextAnchorPointBag", "SlotTextFontSizeBag", "SlotTextAnchorPointBank",
+        "SlotTextFontSizeBank"}) do
+        ns.SetSetting(key, "DEFAULT")
+    end
+    assert(bagLevel.point == "TOPLEFT" and bagLevel.size == 12 and bankLevel.point == "TOPLEFT" and bankLevel.size == 12,
+        "follow-general restores both locations to the shared item level style")
+    assert(bagSlot.point == "BOTTOMLEFT" and bagSlot.size == 10 and bankSlot.point == "BOTTOMLEFT" and bankSlot.size == 10,
+        "follow-general restores both locations to the shared slot text style")
+    ns.SetSetting("ItemLevelAnchorPoint", "TOP")
+    ns.SetSetting("ItemLevelFontSize", 12)
+    INVTYPE_HEAD = nil
 end
 ns.PaintGearLevel(bag,"Bag",secret)
 local loaded
@@ -797,6 +1091,19 @@ local function paintAll(kind)
         else ns.PaintGearLevel(b,kind,b.itemInfo.hyperlink) end
     end
 end
+do
+    INVTYPE_HEAD = "Head"
+    local function rotate(offset)
+        for i,b in ipairs(buttons) do
+            ns.PaintGearLevel(b,"Bag",buttons[(i+offset-1)%100+1].itemInfo.hyperlink)
+        end
+    end
+    rotate(1)
+    reads,writes=0,0
+    for pass=2,11 do rotate(pass) end
+    assert(reads==0 and writes==0, "rotating cached items with identical labels and quality should not repaint")
+    INVTYPE_HEAD = nil
+end
 countCall(C_Container,"GetContainerItemLink")
 for _,kind in ipairs({"Bag","Bank"}) do
     paintAll(kind)
@@ -822,4 +1129,33 @@ assert(not ns.CachedGearFacts(changed))
 chat(nil,nil,"|Hitem:9200:513|h[Armor]|h")
 e:event("PLAYER_LEVEL_UP",91)
 assert(not ns.CachedGearFacts(changed),"level scaling invalidates old item data")
+do
+    local priorMode = QFXGearBriefDB.ShowColoredItemLevelString
+    ns.SetSetting("ShowColoredItemLevelString", false)
+    local originalUpgradeInfo = C_Item.GetItemUpgradeInfo
+    local upgradeReads = 0
+    C_Item.GetItemUpgradeInfo = function(...)
+        upgradeReads = upgradeReads + 1
+        return originalUpgradeInfo(...)
+    end
+    local recoveryButton, recoveryKey = CreateFrame(), "item:9301:1"
+    local warmUpgradeInfo = C_Item.GetItemUpgradeInfo
+    C_Item.GetItemUpgradeInfo = function() return {currentLevel=secret,maxLevel=6,trackStringID=secret} end
+    ns.PaintGearLevel(recoveryButton, "Bag", recoveryKey)
+    C_Item.GetItemUpgradeInfo = function() return {currentLevel=3,maxLevel=6,trackStringID=974} end
+    ns.PaintGearLevel(recoveryButton, "Bag", recoveryKey)
+    assert(recoveryButton.font.green == .30, "same button retries restricted track color")
+    local _, recovered = ns.LevelTrack(recoveryKey)
+    assert(recovered == "[3/6]", "restricted rank must not poison the track cache")
+    C_Item.GetItemUpgradeInfo = warmUpgradeInfo
+    local untracked = CreateFrame()
+    ns.PaintGearLevel(untracked, "Bag", "item:9300:1")
+    assert(untracked.font.text == 450 and upgradeReads == 1, "untracked warm paint resolves upgrade info once")
+    upgradeReads = 0
+    ns.SetSetting("ItemLevelAnchorPointBag", "TOPLEFT")
+    ns.SetSetting("ItemLevelAnchorPointBag", "DEFAULT")
+    assert(upgradeReads == 0, "cached untracked items do not re-query upgrade info on repaint")
+    C_Item.GetItemUpgradeInfo = originalUpgradeInfo
+    ns.SetSetting("ShowColoredItemLevelString", priorMode)
+end
 print("PASS gear levels, standalone settings, mouse inspection and warm refresh budgets "..locale)

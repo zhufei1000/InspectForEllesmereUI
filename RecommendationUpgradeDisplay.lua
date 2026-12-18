@@ -6,49 +6,104 @@ local arrows = setmetatable({}, {__mode = "k"})
 local bagLinks = setmetatable({}, {__mode = "k"})
 local hookedBags = setmetatable({}, {__mode = "k"})
 local baganatorCorners = setmetatable({}, {__mode = "k"})
+local baganatorButtons = setmetatable({}, {__mode = "k"})
 local ellesmereBags, baganatorFilterAPI, baganatorWidgetAPI, refreshTimer
 local pluginID = "QFXGearBrief"
 local pluginLabel = "QFX GearBrief"
 local upgradeArrowAtlas = "bags-greenarrow"
-local arrowWidth, arrowHeight = 19, 21
+local styles = ns.DisplayStyles
+local arrowPoint, arrowWidth, arrowHeight, arrowLevel, stylePending
 
-local function IsPlayerBag(bag)
-    bag = C.Number(bag)
-    return bag and bag >= 0 and bag <= (NUM_TOTAL_EQUIPPED_BAG_SLOTS or 5)
-end
+local Slots = ns.BagSlots
+local IsPlayerBag = Slots.IsPlayerBag
 
 local function CreateUpgradeArrow(parent)
     local arrow = parent:CreateTexture(nil, "OVERLAY", nil, 7)
     arrow:SetAtlas(upgradeArrowAtlas)
-    arrow:SetSize(arrowWidth, arrowHeight)
     arrow:SetBlendMode("BLEND")
 
     local shadow = parent:CreateTexture(nil, "OVERLAY", nil, 6)
     shadow:SetAtlas(upgradeArrowAtlas)
-    shadow:SetSize(arrowWidth + 2, arrowHeight + 2)
     shadow:SetPoint("CENTER", arrow, "CENTER", 0, -0.5)
     shadow:SetVertexColor(0, 0, 0, 0.9)
     arrow.shadow = shadow
     return arrow
 end
 
+-- Providers may recycle buttons or change their text overlay level in place.
+local function SyncArrowLevel(layer, textParent)
+    local target = textParent:GetFrameLevel() + arrowLevel
+    if layer:GetFrameLevel() ~= target then layer:SetFrameLevel(target) end
+end
+
+-- Only resolve geometry on creation or an explicit style change.
+local function ReadArrowStyle()
+    arrowPoint = styles.ArrowValue("UpgradeArrowPoint")
+    arrowHeight = styles.ArrowValue("UpgradeArrowSize")
+    arrowWidth = math.floor(arrowHeight * 19 / 21 + 0.5)
+    arrowLevel = styles.ArrowValue("UpgradeArrowLevel")
+end
+
+local function ApplyArrowStyle(arrow, layer, textParent, corner)
+    if not arrowPoint then ReadArrowStyle() end
+    local point, width, height = arrowPoint, arrowWidth, arrowHeight
+    SyncArrowLevel(layer, textParent)
+    arrow:ClearAllPoints()
+    arrow.shadow:SetSize(width + 2, height + 2)
+    if corner and point == "AUTO" then
+        corner:SetSize(width, height)
+        arrow:SetAllPoints()
+        return
+    end
+    if corner then corner:SetSize(19, 21) end
+    if point == "AUTO" then point = arrow.defaultPoint end
+    local x = point:find("LEFT") and 1 or point:find("RIGHT") and -1 or 0
+    local y = point:find("TOP") and -1 or point:find("BOTTOM") and 1 or 0
+    arrow:SetSize(width, height)
+    -- Baganator's corner can move independently of the full-icon overlay.
+    arrow:SetPoint(point, corner and textParent or layer, point, x, y)
+end
+
+local function RefreshArrowStyle()
+    stylePending = InCombatLockdown()
+    if stylePending then return end
+    ReadArrowStyle()
+    for _, arrow in pairs(arrows) do
+        ApplyArrowStyle(arrow, arrow.layer, arrow.layer:GetParent())
+    end
+    for corner in pairs(baganatorCorners) do
+        ApplyArrowStyle(corner.upgradeArrow, corner.arrowLayer, corner.overlay, corner)
+    end
+end
+
+-- A layer may move even if visibility did not change. Always sync the level,
+-- but change both textures only on a visibility transition.
+local function ShowArrow(arrow, layer, parent, shown)
+    if shown then SyncArrowLevel(layer, parent) end
+    if arrow.lastShown == shown then return end
+    arrow.lastShown = shown
+    arrow:SetShown(shown)
+    arrow.shadow:SetShown(shown)
+end
+
 local function PaintArrow(button, parent, itemLink, bottomRight)
     local arrow = arrows[button]
     local shouldShow = itemLink and R:IsGearUpgrade(itemLink) or false
     if shouldShow and not arrow then
-        arrow = CreateUpgradeArrow(parent)
-        if bottomRight then
-            arrow:SetPoint("BOTTOMRIGHT", -1, 1)
-        else
-            arrow:SetPoint("TOPLEFT", 1, -1)
-        end
+        -- Text renders above textures on the same frame, even at OVERLAY 7.
+        local layer = CreateFrame("Frame", nil, parent)
+        layer:SetAllPoints(parent)
+        arrow = CreateUpgradeArrow(layer)
+        arrow.layer = layer
+        arrow.defaultPoint = bottomRight and "BOTTOMRIGHT" or "TOPLEFT"
+        ApplyArrowStyle(arrow, layer, parent)
         arrows[button] = arrow
+    elseif shouldShow and arrow.layer:GetParent() ~= parent then
+        arrow.layer:SetParent(parent)
+        arrow.layer:ClearAllPoints()
+        arrow.layer:SetAllPoints(parent)
     end
-    if arrow and arrow.lastShown ~= shouldShow then
-        arrow.lastShown = shouldShow
-        arrow:SetShown(shouldShow)
-        arrow.shadow:SetShown(shouldShow)
-    end
+    if arrow then ShowArrow(arrow, arrow.layer, parent, shouldShow) end
 end
 
 -- The native UpdateItems pass has already fetched the complete link. Consume
@@ -104,20 +159,46 @@ local function PaintEllesmereItem(button, data)
     if not InCombatLockdown() then PaintArrow(button, parent, playerBag and link, true) end
 end
 
-local function UpdateBaganatorCorner(_, details)
+local function BaganatorBagLink(details)
+    if not C.Safe(details) or type(details) ~= "table" then return end
     local location = details.itemLocation
-    if not C.Safe(location) or type(location) ~= "table" then return false end
+    if not C.Safe(location) or type(location) ~= "table" then return end
     local slot = C.Number(location.slotIndex)
-    if not IsPlayerBag(location.bagID) or not slot or slot <= 0 then return false end
-    return R:IsGearUpgrade(details.itemLink)
+    if not IsPlayerBag(location.bagID) or not slot or slot <= 0 then return end
+    local link = details.itemLink
+    if not C.Safe(link) or type(link) ~= "string" or link == "" then return end
+    return link
+end
+
+local function UpdateBaganatorCorner(corner, details)
+    local button = baganatorButtons[corner]
+    if not button then return false end
+    local link = BaganatorBagLink(details)
+    local overlay = corner.overlay
+    if ns.PaintGearLevel and overlay then ns.PaintGearLevel(button, "Bag", link, overlay) end
+    local textShown = ns.HasGearLevelText and ns.HasGearLevelText(button) or false
+    local arrowShown = (link and R:IsGearUpgrade(link) and true) or false
+    ShowArrow(corner.upgradeArrow, corner.arrowLayer, overlay, arrowShown)
+    return textShown or arrowShown
 end
 
 local function CreateBaganatorCorner(button)
     local corner = CreateFrame("Frame", nil, button)
-    corner:SetSize(arrowWidth, arrowHeight)
-    local arrow = CreateUpgradeArrow(corner)
-    arrow:SetAllPoints()
+    -- Keep Baganator's corner widget separate from the full-icon text overlay.
+    -- Hiding or repositioning the corner frame then cannot clip or move QFX text.
+    local overlay = CreateFrame("Frame", nil, corner)
+    overlay:SetAllPoints(button)
+    -- Text on the overlay is a child frame above the corner widget. Keep the
+    -- upgrade arrow in its own frame level above all QFX slot and level text.
+    local arrowLayer = CreateFrame("Frame", nil, overlay)
+    arrowLayer:SetAllPoints(corner)
+    local arrow = CreateUpgradeArrow(arrowLayer)
+    ApplyArrowStyle(arrow, arrowLayer, overlay, corner)
+    corner.overlay = overlay
+    corner.arrowLayer = arrowLayer
+    corner.upgradeArrow = arrow
     baganatorCorners[corner] = true
+    baganatorButtons[corner] = button
     return corner
 end
 
@@ -127,6 +208,7 @@ local function RegisterBagProviders()
         bags.RegisterItemOverlayIcon(pluginID, PaintEllesmereItem)
         ellesmereBags = bags
     end
+    Slots.Register(PaintArrow)
     local api = _G.Baganator and _G.Baganator.API
     if api and api ~= baganatorFilterAPI and type(api.RegisterUpgradePlugin) == "function" then
         api.RegisterUpgradePlugin(pluginLabel, pluginID, function(link)
@@ -142,10 +224,10 @@ local function RegisterBagProviders()
     return api
 end
 
-local function RefreshBaganator(api)
+local function RefreshBaganator(api, widgetsOnly)
     if not (api and api.RequestItemButtonsRefresh) then return end
     local widgetActive = api == baganatorWidgetAPI and api.IsCornerWidgetActive and api.IsCornerWidgetActive(pluginID)
-    local filterActive = api == baganatorFilterAPI and api.IsUpgradePluginActive and api.IsUpgradePluginActive(pluginID)
+    local filterActive = not widgetsOnly and api == baganatorFilterAPI and api.IsUpgradePluginActive and api.IsUpgradePluginActive(pluginID)
     if not (widgetActive or filterActive) then return end
 
     local constants = _G.Baganator.Constants
@@ -158,6 +240,24 @@ local function RefreshBaganator(api)
     if widgetActive then refresh[#refresh + 1] = reasons.ItemWidgets end
     if filterActive then refresh[#refresh + 1] = reasons.Searches end
     api.RequestItemButtonsRefresh(refresh)
+end
+
+local libEvent = LibStub and LibStub.GetLibrary and LibStub:GetLibrary("LibEvent.7000")
+if libEvent and libEvent.attachEvent then
+    libEvent:attachEvent("ITEM_CHANGED", function(_, previous, current)
+        local key = ns.UpgradeItems.Key(current)
+        if ns.UpgradeItems.Forget(key) then R:InvalidateGearUpgrades() end
+    end)
+end
+if libEvent and libEvent.attachTrigger then
+    libEvent:attachTrigger("UPGRADE_ARROW_STYLE_CHANGED", RefreshArrowStyle)
+    libEvent:attachTrigger("ITEMLEVEL_DISPLAY_CHANGED", function(_, changed)
+        if InCombatLockdown() or refreshTimer then return end
+        local scope = ns.DisplayStyles.Scope(changed)
+        if scope and scope ~= "Bag" then return end
+        -- Changing text cannot affect the upgrade search filter.
+        RefreshBaganator(RegisterBagProviders(), true)
+    end)
 end
 
 function R:RequestGearUpgradeDisplay()
@@ -175,6 +275,7 @@ function R:RequestGearUpgradeDisplay()
         if ellesmereBags and ellesmereBags:IsVisible() and ellesmereBags.RefreshInventory then
             ellesmereBags:RefreshInventory()
         end
+        Slots.Refresh()
         RefreshBaganator(baganatorAPI)
     end)
 end
@@ -201,8 +302,9 @@ if TooltipDataProcessor and Enum and Enum.TooltipDataType then
 end
 
 function R:GearUpgradeOnEvent(event, arg)
+    if event == "PLAYER_REGEN_ENABLED" and stylePending then RefreshArrowStyle() end
     if event == "BAG_UPDATE_DELAYED" then
-        self:InvalidateGearUpgrades()
+        self:InvalidateUpgradeBags()
     elseif event == "PLAYER_LOGIN" then
         self:RequestGearUpgradeDisplay()
     elseif event == "PLAYER_REGEN_DISABLED" then
@@ -215,7 +317,8 @@ function R:GearUpgradeOnEvent(event, arg)
         end
         for corner in pairs(baganatorCorners) do corner:Hide() end
     elseif event == "ADDON_LOADED" then
-        if C.Safe(arg) and (arg == "Baganator" or arg == "EllesmereUIBags" or arg == "Blizzard_UIPanels_Game") then
+        if C.Safe(arg) and (arg == "Baganator" or arg == "Bagnon" or arg == "NDui"
+            or arg == "ElvUI" or arg == "EllesmereUIBags" or arg == "Blizzard_UIPanels_Game") then
             self:RequestGearUpgradeDisplay()
         elseif C.Safe(arg) and type(arg) == "string" and arg:match("^QFXGearData") then
             self:InvalidateGearUpgrades()

@@ -128,6 +128,8 @@ def main():
     if not zip_path.is_file():
         parser.error(f"not a file: {zip_path}")
 
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag) or zip_path.name != f"{ADDON}_{args.tag[1:]}.zip":
+        parser.error("ZIP name and release tag must match")
     names = [interface_name(value) for value in interface_versions(args.toc)]
     changelog = read_changelog(args.changelog_file, args.tag)
     token = os.environ.get(args.token_env, "")
@@ -173,6 +175,8 @@ def main():
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
         raise SystemExit(f"CurseForge upload failed ({exc.code}): {detail}") from exc
+    if not isinstance(result, dict) or not result.get("id"):
+        raise SystemExit("CurseForge returned no file ID; check the project before retrying")
     print(f"uploaded {zip_path.name} to CurseForge project {args.project_id} (file id {result.get('id')})")
     return 0
 

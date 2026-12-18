@@ -61,9 +61,12 @@ LibEvent:attachTrigger("INSPECT_ITEMFRAME_UPDATED", function(_, row)
             row.label:Show()
             for key in pairs(shown) do row[key]:Hide() end
         end
+        row.greenStatsLink = nil
         return
     end
 
+    local statsLink = type(row.link) == "string" and row.link or false
+    local statsDirty = not row.prefixWidth or row.greenStatsLink ~= statsLink
     if not row.prefixWidth then
         row.prefixWidth = 68
         row.label.text:SetText("")
@@ -92,13 +95,26 @@ LibEvent:attachTrigger("INSPECT_ITEMFRAME_UPDATED", function(_, row)
         end
     end
 
+    if not statsDirty then return end
     local stats
-    if type(row.link) == "string" then
-        stats = ns.Readable(GetItemStats(row.link))
-        if type(stats) ~= "table" or (issecrettable and issecrettable(stats)) then stats = nil end
+    if statsLink then
+        stats = ns.Readable(GetItemStats(statsLink))
+        if type(stats) ~= "table" or (issecrettable and issecrettable(stats))
+            or (canaccesstable and not canaccesstable(stats)) then stats = nil end
+        if not stats then
+            row.greenStatsLink = nil
+            for key in pairs(shown) do row[key]:SetAlpha(0.05) end
+            return
+        end
     end
+    row.greenStatsLink = statsLink
     for key in pairs(shown) do
-        row[key]:SetAlpha(stats and ns.Readable(stats[key]) and 1 or 0.05)
+        local value = stats and stats[key]
+        if issecretvalue and issecretvalue(value) then
+            row.greenStatsLink = nil
+            value = nil
+        end
+        row[key]:SetAlpha(value and 1 or 0.05)
     end
 end)
 

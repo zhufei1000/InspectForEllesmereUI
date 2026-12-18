@@ -3,311 +3,16 @@ local R = ns.Recommendations
 local C = R.C
 local Item = C_Item
 
-local equipSlots = {
-    INVTYPE_HEAD = {1}, INVTYPE_NECK = {2}, INVTYPE_SHOULDER = {3},
-    INVTYPE_CHEST = {5}, INVTYPE_ROBE = {5}, INVTYPE_WAIST = {6}, INVTYPE_LEGS = {7},
-    INVTYPE_FEET = {8}, INVTYPE_WRIST = {9}, INVTYPE_HAND = {10},
-    INVTYPE_FINGER = {11, 12}, INVTYPE_TRINKET = {13, 14}, INVTYPE_CLOAK = {15},
-    INVTYPE_WEAPON = {16, 17}, INVTYPE_WEAPONMAINHAND = {16}, INVTYPE_WEAPONOFFHAND = {17},
-    INVTYPE_2HWEAPON = {16, 17}, INVTYPE_RANGED = {16}, INVTYPE_RANGEDRIGHT = {16},
-    INVTYPE_SHIELD = {17}, INVTYPE_HOLDABLE = {17},
-}
-local itemKinds = {
-    INVTYPE_NECK = "neck", INVTYPE_FINGER = "ring", INVTYPE_TRINKET = "trinket",
-    INVTYPE_WEAPON = "onehand", INVTYPE_WEAPONMAINHAND = "onehand", INVTYPE_WEAPONOFFHAND = "onehand",
-    INVTYPE_2HWEAPON = "twohand", INVTYPE_RANGED = "ranged", INVTYPE_RANGEDRIGHT = "ranged",
-    INVTYPE_SHIELD = "shield", INVTYPE_HOLDABLE = "held",
-}
-local jewelryKinds = {neck = true, ring = true}
+local Items, Scoring = ns.UpgradeItems, ns.UpgradeScoring
+local GetItem, ItemString, GetRatings = Items.Get, Items.Key, Items.Ratings
+local IsReadableTable, jewelryKinds = Items.IsReadableTable, Items.Jewelry
+local ImprovesWeightedStats, ImprovesItemStats = Scoring.ImprovesWeightedStats, Scoring.ImprovesItemStats
 local mainHand, offHand = 16, 17
 local weaponSlots = {[mainHand] = true, [offHand] = true}
 local armorSlots = {[1] = true, [3] = true, [5] = true, [6] = true,
     [7] = true, [8] = true, [9] = true, [10] = true}
-local preferredArmor = {
-    MAGE = 1, PRIEST = 1, WARLOCK = 1,
-    ROGUE = 2, MONK = 2, DRUID = 2, DEMONHUNTER = 2,
-    HUNTER = 3, SHAMAN = 3, EVOKER = 3,
-    WARRIOR = 4, PALADIN = 4, DEATHKNIGHT = 4,
-}
-
-local statTokens = {
-    crit = "ITEM_MOD_CRIT_RATING_SHORT", haste = "ITEM_MOD_HASTE_RATING_SHORT",
-    mastery = "ITEM_MOD_MASTERY_RATING_SHORT", versatility = "ITEM_MOD_VERSATILITY",
-}
-local rankForBonus, trackCaps = {}, {}
-for _, track in ipairs(ns.upgradeTracks) do
-    trackCaps[track.levels[track.baseRanks or #track.ids]] = true
-    for rank, id in ipairs(track.ids) do
-        rankForBonus[id] = {track = track, rank = rank}
-    end
-end
-
--- A player's bags fit inside this limit. Older links encountered in tooltips
--- and completed item-data requests cannot accumulate for the whole session.
-local cacheLimit = 512
-local function NewCache()
-    return {values = {}, keys = {}, nextIndex = 1}
-end
-
-local function CacheValue(cache, key, value)
-    local values = cache.values
-    if values[key] == nil then
-        local index = cache.nextIndex
-        local previous = cache.keys[index]
-        if previous ~= nil then values[previous] = nil end
-        cache.keys[index] = key
-        cache.nextIndex = index % cacheLimit + 1
-    end
-    values[key] = value
-end
-
-local items = NewCache()
-local context, generation = nil, 0
+local context, generation, bagRevision = nil, 0, 0
 local catalyst = ns.upgradeCatalyst
-
-local function IsReadableTable(value)
-    return C.Safe(value) and type(value) == "table" and (not canaccesstable or canaccesstable(value))
-end
-
-local function ItemString(link)
-    if C.Safe(link) and type(link) == "string" then
-        return link:match("|H(item:[^|]+)|h") or link:match("^(item:[%d:%-]+)$")
-    end
-end
-
-local function TrackFields(link)
-    local fields = {}
-    for field in (link:sub(6) .. ":"):gmatch("(.-):") do
-        fields[#fields + 1] = field
-    end
-    local count = tonumber(fields[13]) or 0
-    if count == 0 then return fields end
-    if count < 0 or 13 + count > #fields then return end
-
-    local entry, position, catalystBonus
-    for i = 14, 13 + count do
-        local bonus = tonumber(fields[i])
-        local found = rankForBonus[bonus]
-        if found then
-            if entry then return end
-            entry, position = found, i
-        end
-        if bonus == catalyst.bonusID then catalystBonus = true end
-    end
-    return fields, entry, position, catalystBonus
-end
-
-local function UpgradeMatches(link, track, rank, info, itemLevel)
-    if (itemLevel or C.Number(Item.GetDetailedItemLevelInfo(link))) ~= track.levels[rank] then return end
-    info = info or Item.GetItemUpgradeInfo(link)
-    if not IsReadableTable(info) then return end
-    local reportedCap = C.Number(info.maxItemLevel)
-    local baseRanks = track.baseRanks or #track.ids
-    local baseCap = track.levels[baseRanks]
-    -- Retail can return 0 for the cap, and Venomforged levels still display /6.
-    return C.Number(info.currentLevel) == rank
-        and C.Number(info.maxLevel) == baseRanks
-        and (reportedCap == 0 or reportedCap == baseCap
-            or (rank > baseRanks and reportedCap == track.levels[rank]))
-end
-
-local function MaxRankLink(fields, track, position)
-    local capRank = track.baseRanks or #track.ids
-    fields[position] = tostring(track.ids[capRank])
-    local link = "item:" .. table.concat(fields, ":")
-    if UpgradeMatches(link, track, capRank) then return link end
-
-    -- Some links carry a separate item-level offset. Preserve the original bonuses
-    -- and let the client verify the rank and level after adding the missing delta.
-    local level = C.Number(Item.GetDetailedItemLevelInfo(link))
-    local cap = track.levels[capRank]
-    if not level or level == cap or math.abs(cap - level) > 30 then return end
-    local count = tonumber(fields[13])
-    table.insert(fields, 14 + count, tostring(1472 + cap - level))
-    fields[13] = tostring(count + 1)
-    link = "item:" .. table.concat(fields, ":")
-    if UpgradeMatches(link, track, capRank) then return link end
-end
-
-local function RequestItem(itemID)
-    R:RequestItem(itemID, "upgrade")
-end
-
-local function WithPlainRatings(link, modifiers)
-    local stats = Item.GetItemStats(link)
-    if not IsReadableTable(stats) then return end
-    local ratings = {}
-    local found = false
-    for key, token in pairs(statTokens) do
-        local value = stats[token]
-        if not C.Safe(value) then return false end
-        value = C.Number(value)
-        if value and value > 0 then found = true end
-        ratings[key] = (value or 0) + (modifiers[key] or 0)
-    end
-    if found then return ratings end
-    return false
-end
-
-local function ExtractModifiers(fields)
-    local totals = {}
-    for index = 2, math.min(6, #fields) do
-        local id = tonumber(fields[index]) or 0
-        if id ~= 0 then
-            local catalog = index == 2 and ns.upgradeEnchants or ns.upgradeGems
-            local stats = catalog[id]
-            if not stats then return end
-            for key, amount in pairs(stats) do
-                totals[key] = (totals[key] or 0) + amount
-            end
-        end
-        fields[index] = "0"
-    end
-    return totals
-end
-
-local function IsPlainArmor(link)
-    local tooltipAPI, lineType = C_TooltipInfo, Enum and Enum.TooltipDataLineType
-    if not (tooltipAPI and tooltipAPI.GetHyperlink and lineType) then return false end
-    local data = tooltipAPI.GetHyperlink(link)
-    if not IsReadableTable(data) or not IsReadableTable(data.lines) or #data.lines == 0 then return end
-    for _, line in ipairs(data.lines) do
-        if not IsReadableTable(line) then return false end
-        local kind = C.Number(line.type)
-        if not kind or kind == lineType.ItemSpellTriggerOnUse or kind == lineType.ItemSpellTriggerOnEquip
-            or kind == lineType.ItemSpellTriggerOnProc or kind == lineType.ErrorLine then return false end
-    end
-    return true
-end
-
-local function ReadItem(link)
-    if not (Item and Item.GetItemInfo and Item.GetItemInfoInstant and Item.GetDetailedItemLevelInfo) then return end
-    local shared = ns.CachedGearFacts and ns.CachedGearFacts(link)
-    local id, location, classID, subclass
-    if shared and shared.classID and shared.subclass then
-        id, location, classID, subclass = shared.id, shared.slot, shared.classID, shared.subclass
-    else
-        local _, ignored
-        id, _, ignored, location, _, classID, subclass = Item.GetItemInfoInstant(link)
-    end
-    id, classID, subclass = C.Number(id), C.Number(classID), C.Number(subclass)
-    if not (id and classID and subclass and C.Safe(location)) then return end
-    local slots = location and equipSlots[location]
-    if not slots or (classID ~= 4 and classID ~= 2) then return false end
-
-    local name, _, _, _, requiredLevel, _, _, _, _, _, _, _, _, _, _, setID = Item.GetItemInfo(link)
-    if not (C.Safe(name) and name) then RequestItem(id); return end
-    local itemLevel = (shared and shared.level) or C.Number(Item.GetDetailedItemLevelInfo(link))
-    if not C.Safe(setID) or not itemLevel or itemLevel <= 0 then return end
-    if not shared and ns.RememberGearFacts then
-        ns.RememberGearFacts(link, id, location, classID, subclass, itemLevel)
-    end
-
-    local kind = classID == 2 and subclass == 19 and "onehand" or itemKinds[location]
-    local item = {
-        id = id, slots = slots, classID = classID, subclass = subclass, itemLevel = itemLevel,
-        kind = kind, setID = C.Number(setID) or 0,
-        requiredLevel = C.Number(requiredLevel), link = link,
-    }
-    if Item.GetItemUniqueness then
-        local category, limit = Item.GetItemUniqueness(link)
-        if C.Safe(category) and C.Safe(limit) then
-            item.limitCategory, item.limitMax = C.Number(category), C.Number(limit) or 0
-        end
-    end
-    local _, entry, _, catalystBonus = TrackFields(link)
-    item.catalystBonus = catalystBonus
-    local info = Item.GetItemUpgradeInfo and Item.GetItemUpgradeInfo(link)
-    if entry and IsReadableTable(info) and UpgradeMatches(link, entry.track, entry.rank, info, itemLevel) then
-        local track = entry.track
-        local baseRanks = track.baseRanks or #track.ids
-        item.trackLevel = track.levels[baseRanks]
-    else
-        local rank = IsReadableTable(info) and C.Number(info.currentLevel)
-        item.unknownTrack = entry ~= nil or (rank and rank > 0)
-        local craftedCap = itemLevel + 3
-        if not item.unknownTrack and trackCaps[craftedCap] and C.CraftedQuality(id, link) then
-            item.trackLevel = craftedCap
-        end
-    end
-    return item
-end
-
-local function GetItem(link)
-    if not link then return end
-    local item = items.values[link]
-    if item == nil then
-        item = ReadItem(link)
-        if item ~= nil then CacheValue(items, link, item) end
-    end
-    return item or nil
-end
-
-local function ReadRatings(item)
-    if item.kind == "trinket" or item.unknownTrack or not Item.GetItemStats
-        or (not item.trackLevel and not jewelryKinds[item.kind]) then return false end
-    local fields, entry, position = TrackFields(item.link)
-    if not fields then return false end
-    local modifiers = ExtractModifiers(fields)
-    if not modifiers then return false end
-    local ratingLink = "item:" .. table.concat(fields, ":")
-    local plain = IsPlainArmor(ratingLink)
-    if not plain then return plain end
-
-    -- Crafted gear and jewelry without a real upgrade track use their actual ratings.
-    if entry and entry.rank < (entry.track.baseRanks or #entry.track.ids) then
-        ratingLink = MaxRankLink(fields, entry.track, position)
-    end
-    if ratingLink then return WithPlainRatings(ratingLink, modifiers) end
-end
-
-local function GetRatings(item)
-    if item.ratings == nil then item.ratings = ReadRatings(item) end
-    return item.ratings or nil
-end
-
-local function GetContext()
-    if context then return context end
-    local equipped, occupied = {}, {}
-    for _, slotInfo in ipairs(R.slots) do
-        local slot = slotInfo[1]
-        local link = GetInventoryItemLink("player", slot)
-        equipped[slot] = ItemString(link)
-        occupied[slot] = not C.Safe(link) or link ~= nil
-    end
-    local specID = C.Spec("player")
-    local _, classFile = UnitClass("player")
-    local profile = {
-        equipped = equipped, occupied = occupied, specID = specID,
-        level = C.Number(UnitLevel("player")), tolerance = R:GetUpgradeTolerance() / 100,
-        armorSubclass = C.Safe(classFile) and preferredArmor[classFile] or nil,
-        emptyChoices = {}, generation = generation,
-    }
-    local dualWield = CanDualWield and CanDualWield()
-    profile.dualWield = C.Safe(dualWield) and dualWield == true
-    local spellBook = C_SpellBook
-    local titanGrip = spellBook and spellBook.IsSpellKnown and spellBook.IsSpellKnown(46917)
-    profile.titanGrip = C.Safe(titanGrip) and titanGrip == true
-    local data = specID and R:GetData(specID, R.mode)
-    if data then
-        profile.gearSlots = data.gearSlots
-        local weights, total = {}, 0
-        for _, key in ipairs(R.statKeys) do
-            local range = data.statRanges and data.statRanges[key]
-            local median = range and C.Number(range.median)
-            if median and median > 0 then
-                weights[key] = median
-                total = total + median
-            end
-        end
-        if total > 0 then
-            for key, weight in pairs(weights) do weights[key] = weight / total end
-            profile.weights = weights
-        end
-    end
-    context = profile
-    return profile
-end
 
 local function CanEquip(profile, item)
     if item.usabilityGeneration == profile.generation then return item.usable end
@@ -328,36 +33,35 @@ local function SameLimit(candidate, id, category)
     return candidate.id == id or (limitCategory and limitCategory > 0 and limitCategory == category)
 end
 
-local function FitsUniqueLimit(candidate, equipped, removed, partner)
+-- The same equipped uniqueness categories are shared by all candidates in a
+-- profile. A numeric removal denotes one slot; weapon changes remove both hands.
+local function FitsUniqueLimit(candidate, profile, removed, partner)
     local limit = candidate.limitMax
     if limit == nil then return false end
     if limit < 1 then return true end
     if partner and SameLimit(candidate, partner.id, partner.limitCategory) then limit = limit - 1 end
+    if limit <= 0 then return false end
 
-    for slot, itemLink in pairs(equipped) do
-        if not removed[slot] then
-            local equippedID = tonumber(itemLink:match("^item:(%d+)"))
-            local equippedCategory = C.Number(Item.GetItemUniqueness(itemLink))
-            if SameLimit(candidate, equippedID, equippedCategory) then limit = limit - 1 end
+    local limits = profile.uniqueLimits
+    if not limits then
+        limits = {}
+        profile.uniqueLimits = limits
+    end
+    for slot, itemLink in pairs(profile.equipped) do
+        if slot ~= removed and not (removed == weaponSlots and weaponSlots[slot]) then
+            local entry = limits[slot]
+            if not entry then
+                entry = {id = tonumber(itemLink:match("^item:(%d+)")),
+                    category = C.Number(Item.GetItemUniqueness(itemLink))}
+                limits[slot] = entry
+            end
+            if SameLimit(candidate, entry.id, entry.category) then
+                limit = limit - 1
+                if limit <= 0 then return false end
+            end
         end
     end
-    return limit > 0
-end
-
-local function ImprovesWeightedStats(profile, oldRatings, newRatings, exact)
-    if not (oldRatings and newRatings) then return false end
-    local oldScore, difference = 0, 0
-    for key, weight in pairs(profile.weights) do
-        oldScore = oldScore + oldRatings[key] * weight
-        difference = difference + (newRatings[key] - oldRatings[key]) * weight
-    end
-    local tolerance = exact and 0 or profile.tolerance
-    return difference > oldScore * tolerance + 1e-9
-end
-
-local function ImprovesItemStats(profile, current, candidate, exact)
-    if not profile.weights then return false end
-    return ImprovesWeightedStats(profile, GetRatings(current), GetRatings(candidate), exact)
+    return true
 end
 
 local function GetBagSlots(profile)
@@ -369,9 +73,11 @@ local function GetBagSlots(profile)
             for bagSlot = 1, count do
                 local key = ItemString(C_Container.GetContainerItemLink(bag, bagSlot))
                 if key then
-                    locations[key] = locations[key] or {}
+                    -- Flat pairs keep duplicate copies without one table per bag slot.
                     local positions = locations[key]
-                    positions[#positions + 1] = {bag, bagSlot}
+                    if not positions then positions = {}; locations[key] = positions end
+                    local n = #positions
+                    positions[n + 1], positions[n + 2] = bag, bagSlot
                 end
             end
         end
@@ -390,8 +96,10 @@ local function CanConvertToSet(profile, link, slot, setID, item)
     -- The verified Season 2 class conversion costs one charge.
     if not quantity or quantity < 1 then return false end
 
-    for _, position in ipairs(GetBagSlots(profile)[link] or {}) do
-        local location = ItemLocation:CreateFromBagAndSlot(position[1], position[2])
+    local positions = GetBagSlots(profile)[link]
+    if not positions then return false end
+    for index = 1, #positions, 2 do
+        local location = ItemLocation:CreateFromBagAndSlot(positions[index], positions[index + 1])
         local convertible = Item.IsItemConvertibleAndValidForPlayer(location)
         if C.Safe(convertible) and convertible then return true end
     end
@@ -408,7 +116,7 @@ local function GetSetCounts(profile)
             local name, _, _, _, _, _, _, _, _, _, _, _, _, _, _, setID = Item.GetItemInfo(link)
             if not C.Safe(name) or not C.Safe(setID) then return end
             if not name then
-                RequestItem(tonumber(link:match("^item:(%d+)")))
+                R:RequestItem(tonumber(link:match("^item:(%d+)")), "upgrade")
                 return
             end
             setID = C.Number(setID)
@@ -465,12 +173,13 @@ local function IsSlotUpgrade(profile, link, slot, current, candidate, improvemen
     return false
 end
 
+local function hasRanking(record)
+    if not record then return false end
+    local entries = record.rankedItems or record.top3
+    return (entries and #entries > 0) or (record.bisItems and next(record.bisItems))
+end
+
 local function HasSlotRanking(gearSlots, slot)
-    local function hasRanking(record)
-        if not record then return false end
-        local entries = record.rankedItems or record.top3
-        return (entries and #entries > 0) or (record.bisItems and next(record.bisItems))
-    end
     if not gearSlots then return false end
     if hasRanking(gearSlots[slot]) then return true end
     if slot == 11 or slot == 13 then return hasRanking(gearSlots[slot + 1]) end
@@ -484,9 +193,14 @@ local function ImprovesSlot(profile, slot, current, candidate, exact)
         return currentTrack ~= nil and candidateTrack ~= nil and candidateTrack > currentTrack
     end
 
+    local jewelry = jewelryKinds[kind]
+    if not jewelry and kind ~= "trinket" then
+        if current.unknownTrack or candidate.unknownTrack then return false end
+        if not currentTrack or not candidateTrack then return candidate.itemLevel > current.itemLevel end
+        if currentTrack ~= candidateTrack then return candidateTrack > currentTrack end
+    end
     local oldRank = R:UpgradeRank(profile.gearSlots, slot, current.id) or math.huge
     local newRank = R:UpgradeRank(profile.gearSlots, slot, candidate.id) or math.huge
-    local jewelry = jewelryKinds[kind]
     if jewelry or kind == "trinket" then
         if newRank ~= oldRank then return newRank < oldRank end
         if newRank == math.huge then
@@ -501,9 +215,6 @@ local function ImprovesSlot(profile, slot, current, candidate, exact)
         return candidate.itemLevel > current.itemLevel
     end
 
-    if current.unknownTrack or candidate.unknownTrack then return false end
-    if not currentTrack or not candidateTrack then return candidate.itemLevel > current.itemLevel end
-    if currentTrack ~= candidateTrack then return candidateTrack > currentTrack end
     if oldRank ~= newRank then return newRank < oldRank end
     if newRank < math.huge then return candidate.itemLevel > current.itemLevel end
     if ImprovesItemStats(profile, current, candidate, exact) then return true end
@@ -526,12 +237,15 @@ end
 
 local function WeaponSpecMatches(profile, link, item, slot)
     if not profile.specID then return end
+    if item.specGeneration == profile.generation then return item.specMatch end
     local specs = Item.GetItemSpecInfo and Item.GetItemSpecInfo(link)
     if IsReadableTable(specs) and #specs > 0 then
+        local match = false
         for _, spec in ipairs(specs) do
-            if C.Number(spec) == profile.specID then return true end
+            if C.Number(spec) == profile.specID then match = true; break end
         end
-        return false
+        item.specGeneration, item.specMatch = profile.generation, match
+        return match
     end
     if R:UpgradeRank(profile.gearSlots, slot, item.id) then return true end
 end
@@ -545,7 +259,7 @@ local function GetWeaponPartners(profile, slot)
             local item = GetItem(link)
             if item and FitsSlot(profile, item, slot) and CanEquip(profile, item)
                 and WeaponSpecMatches(profile, link, item, slot) then
-                partners[#partners + 1] = {link = link, count = #copies, item = item}
+                partners[#partners + 1] = {link = link, count = #copies / 2, item = item}
             end
         end
         profile.weaponPartners[slot] = partners
@@ -564,8 +278,8 @@ local function WeaponStyle(profile, main, off)
 end
 
 local function EmptySlotChoice(profile, slot)
+    profile.emptyChoices = profile.emptyChoices or {}
     if profile.emptyChoices[slot] ~= nil then return profile.emptyChoices[slot] end
-    local removed = {[slot] = true}
     local bestLink, best, bestGains
     if not profile.sortedBagLinks then
         local links = {}
@@ -576,7 +290,7 @@ local function EmptySlotChoice(profile, slot)
     for _, link in ipairs(profile.sortedBagLinks) do
         local item = GetItem(link)
         if item and FitsSlot(profile, item, slot) and CanEquip(profile, item)
-            and FitsUniqueLimit(item, profile.equipped, removed)
+            and FitsUniqueLimit(item, profile, slot)
             and (not weaponSlots[slot] or WeaponSpecMatches(profile, link, item, slot) ~= false) then
             local gains = IsSlotUpgrade(profile, link, slot, nil, item, false)
             local better = not best or (gains and not bestGains)
@@ -599,8 +313,8 @@ end
 
 local function CompareWeaponLayout(profile, previousMain, previousOff, oldStyle, main, off, slot)
     local style = WeaponStyle(profile, main, off)
-    if not style or not FitsUniqueLimit(main, profile.equipped, weaponSlots, off)
-        or (off and not FitsUniqueLimit(off, profile.equipped, weaponSlots, main)) then return false end
+    if not style or not FitsUniqueLimit(main, profile, weaponSlots, off)
+        or (off and not FitsUniqueLimit(off, profile, weaponSlots, main)) then return false end
 
     local changes = {}
     ChangeSet(changes, previousMain and previousMain.setID, -1)
@@ -633,12 +347,7 @@ local function CompareWeaponLayout(profile, previousMain, previousOff, oldStyle,
     if not (oldMainRatings and newMainRatings and (not previousOff or oldOffRatings)
         and (not off or newOffRatings)) then return false end
 
-    local oldRatings, newRatings = {}, {}
-    for key in pairs(profile.weights) do
-        oldRatings[key] = oldMainRatings[key] + (oldOffRatings and oldOffRatings[key] or 0)
-        newRatings[key] = newMainRatings[key] + (newOffRatings and newOffRatings[key] or 0)
-    end
-    return ImprovesWeightedStats(profile, oldRatings, newRatings)
+    return ImprovesWeightedStats(profile, oldMainRatings, newMainRatings, false, oldOffRatings, newOffRatings)
 end
 
 local function IsWeaponUpgrade(profile, link, candidate)
@@ -699,7 +408,7 @@ local function IsCandidateUpgrade(profile, link, candidate)
         local current = GetItem(profile.equipped[slot])
         if current and current.classID == candidate.classID and current.subclass == candidate.subclass
             and current.kind == candidate.kind
-            and FitsUniqueLimit(candidate, profile.equipped, {[slot] = true})
+            and FitsUniqueLimit(candidate, profile, slot)
             and IsSlotUpgrade(profile, link, slot, current, candidate, ImprovesSlot(profile, slot, current, candidate)) then
             return true
         end
@@ -713,16 +422,34 @@ function R:IsGearUpgrade(itemLink)
     local link = ItemString(itemLink)
     local candidate = GetItem(link)
     if not candidate then return false end
-    if candidate.upgradeGeneration ~= generation then
-        local profile = GetContext()
-        candidate.upgrade = IsCandidateUpgrade(profile, link, candidate)
-        candidate.upgradeGeneration = profile.generation
+    if candidate.upgradeGeneration ~= generation
+        or (candidate.bagRevision and candidate.bagRevision ~= bagRevision) then
+        if not context then context = Scoring.BuildProfile(generation) end
+        -- Either side of the comparison can have temporarily unavailable ratings.
+        local before = Items.pendingReads
+        candidate.upgrade = IsCandidateUpgrade(context, link, candidate)
+        candidate.upgradeGeneration = Items.pendingReads == before and context.generation or nil
+        -- Only pair selection, filling an empty slot and Catalyst conversion
+        -- can depend on other bag contents or the location of this copy.
+        local slots = candidate.slots
+        local depends = weaponSlots[slots[1]] or candidate.catalystBonus
+            or not context.occupied[slots[1]] or (slots[2] and not context.occupied[slots[2]])
+        candidate.bagRevision = depends and bagRevision or nil
     end
     return candidate.upgrade
 end
 
+function R:InvalidateUpgradeBags()
+    if context then
+        bagRevision = bagRevision + 1
+        context.bagSlots, context.sortedBagLinks, context.weaponPartners = nil, nil, nil
+        context.emptyChoices = nil
+    end
+    if self.RequestGearUpgradeDisplay then self:RequestGearUpgradeDisplay() end
+end
+
 function R:InvalidateGearUpgrades(clearItems)
-    if clearItems then items = NewCache() end
+    if clearItems then Items.Clear() end
     if context then generation, context = generation + 1, nil end
     if self.RequestGearUpgradeDisplay then self:RequestGearUpgradeDisplay() end
 end

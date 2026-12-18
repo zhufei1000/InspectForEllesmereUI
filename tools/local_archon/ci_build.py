@@ -16,7 +16,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import tempfile
 import re
 import shutil
 import subprocess
@@ -26,10 +28,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
 PROJECT_ROOT = BASE.parents[1]
-IN_DIR = BASE / "in" / "auto"
-OUT_JSON_DIR = BASE / "out" / "auto"
-LAZY_DIR = BASE / "out" / "archon_lazy" / "GearData"
-SINGLE_FILE = PROJECT_ROOT / "InspectForEllesmereUIData.lua"
+URLS = BASE / "fetch" / "urls.json"
 REQUIRED_FILES = ("core.lua", "sources.lua")
 # 每次构建都会变的字段: updatedAt(生成时刻) 与 windowStart/windowEnd(now-14d..now)。
 # 对比前抹平, 否则定时任务会天天产出"只改时间戳"的提交。
@@ -60,10 +59,6 @@ def run_step(name: str, argv: list[str], cwd: Path) -> None:
     print(f"--- {name} ok in {time.time() - started:.1f}s")
 
 
-def count_pages() -> int:
-    return len(list(IN_DIR.glob("*.html"))) if IN_DIR.is_dir() else 0
-
-
 def snapshot(root: Path) -> dict[str, str]:
     if not root.is_dir():
         return {}
@@ -81,7 +76,51 @@ def compare(old: dict[str, str], new: dict[str, str]) -> dict[str, list[str]]:
     }
 
 
-def main() -> None:
+def validate_pages(folder: Path, urls: Path) -> None:
+    rows = json.loads(urls.read_text(encoding="utf-8"))
+    expected = {row["file"]: row["url"] for row in rows}
+    actual = {p.name for p in folder.glob("*.html")}
+    if not rows or len(expected) != len(rows) or actual != set(expected):
+        fail(f"page list mismatch: missing={sorted(expected.keys()-actual)[:8]}, "
+             f"unexpected={sorted(actual-expected.keys())[:8]}")
+    manifest = json.loads((folder / "fetch_manifest.json").read_text(encoding="utf-8"))["pages"]
+    for name, url in expected.items():
+        entry = manifest.get(name, {})
+        if (entry.get("status") not in ("ok", "skipped") or entry.get("url") != url
+                or not entry.get("fetchedAt")
+                or hashlib.sha256((folder/name).read_bytes()).hexdigest() != entry.get("sha256")):
+            fail(f"invalid or stale page: {name}; fetch again")
+
+
+def deploy(source: Path, target: Path) -> None:
+    # Prepare the replacement on the same volume. Keep the last good copy until the swap succeeds.
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink() or (hasattr(target, "is_junction") and target.is_junction()):
+        fail(f"refusing to replace a linked directory: {target}")
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".gear-stage-") as staging:
+        candidate = Path(staging) / "candidate"
+        shutil.copytree(source, candidate)
+        if snapshot(candidate) != snapshot(source):
+            fail("staged GearData differs from build")
+        backup = target.with_name(f".{target.name}.previous-{time.time_ns()}")
+        if target.exists():
+            target.rename(backup)
+        try:
+            candidate.rename(target)
+        except BaseException:
+            if backup.exists():
+                backup.rename(target)
+            raise
+        if backup.exists():
+            shutil.rmtree(backup)
+
+
+def main(base=BASE, *, offline=False) -> None:
+    folder = base / "in" / "auto"
+    output = base / "out" / "auto"
+    lazy = base / "out" / ("lazy" if offline else "archon_lazy") / "GearData"
+    parse_script = "parse_pages.py" if offline else "parse_archon_auto.py"
+    build_script = "build_data.py" if offline else "build_archon_data.py"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deploy-dir", type=Path, default=PROJECT_ROOT / "GearData",
                         help="目标目录, 默认仓库 GearData/")
@@ -97,28 +136,44 @@ def main() -> None:
                         help="把结果写成 JSON, 供 CI 判断是否提交")
     args = parser.parse_args()
 
-    pages = count_pages()
-    print(f"input pages: {pages} in {IN_DIR}")
+    pages = len(list(folder.glob("*.html")))
+    print(f"input pages: {pages} in {folder}")
     if args.min_pages <= 0:
         parser.error("--min-pages must be positive")
     if pages < args.min_pages:
         fail(f"only {pages} page(s) available, need >= {args.min_pages}; "
              f"fetch step did not deliver enough pages")
 
+    if offline:
+        rows = json.loads((base / "page_index.json").read_text(encoding="utf-8"))
+        if {r["file"] for r in rows} != {p.name for p in folder.glob("*.html")}:
+            fail("offline pages do not match page_index.json")
+    else:
+        validate_pages(folder, URLS)
     py = [sys.executable, "-X", "utf8"]
-    run_step("parse", py + ["parse_archon_auto.py"], BASE)
-    summary_file = OUT_JSON_DIR / "parse_summary.json"
+    run_step("parse", py + [parse_script], base)
+    summary_file = output / "parse_summary.json"
     if not summary_file.is_file():
         fail(f"parse produced no summary: {summary_file}")
     parse_summary = json.loads(summary_file.read_text(encoding="utf-8"))
-    run_step("build", py + ["build_archon_data.py", "--lazy"], BASE)
+    if parse_summary.get("parsed") != pages or parse_summary.get("failed") or parse_summary.get("issues"):
+        fail(f"parse incomplete or inconsistent; see {summary_file}")
+    if {p.stem for p in folder.glob("*.html")} != {
+            p.name.removesuffix(".intermediate.json") for p in output.glob("*.intermediate.json")}:
+        fail("stale intermediate files detected; check out/auto")
+    run_step("build", py + [build_script, "--lazy"], base)
 
-    if not LAZY_DIR.is_dir():
-        fail(f"build output missing: {LAZY_DIR}")
+    if not lazy.is_dir():
+        fail(f"build output missing: {lazy}")
     for name in REQUIRED_FILES:
-        if not (LAZY_DIR / name).is_file():
-            fail(f"build output missing {name}: {LAZY_DIR}")
-    new = snapshot(LAZY_DIR)
+        if not (lazy / name).is_file():
+            fail(f"build output missing {name}: {lazy}")
+    new = snapshot(lazy)
+    toc = (PROJECT_ROOT / "QFXGearBrief.toc").read_text(encoding="utf-8-sig")
+    required = {line.strip().replace("\\", "/").split("/", 1)[1] for line in toc.splitlines()
+                if line.strip().replace("\\", "/").startswith("GearData/")}
+    if set(new) != required:
+        fail(f"GearData does not match TOC: {sorted(set(new) ^ required)}")
     old = snapshot(args.deploy_dir)
     delta = compare(old, new)
     changed = any(delta.values())
@@ -139,13 +194,12 @@ def main() -> None:
     if args.check_only:
         print("check-only: target left untouched")
     elif changed or args.force_deploy:
-        if args.deploy_dir.exists():
-            shutil.rmtree(args.deploy_dir)
-        shutil.copytree(LAZY_DIR, args.deploy_dir)
+        if any(not re.fullmatch(r"(core|sources|spec_[0-9]+)\.lua", name) for name in old):
+            fail("destination contains files outside GearData")
+        run_step("validate candidate", py + ["tests/run_recommendation_tests.py",
+                 "--lazy-dir", str(lazy), "--real-data", "--aggregate"], PROJECT_ROOT)
+        deploy(lazy, args.deploy_dir)
         deployed = True
-        if args.deploy_dir.resolve() == (PROJECT_ROOT / "GearData").resolve() and SINGLE_FILE.exists():
-            SINGLE_FILE.unlink()
-            print(f"removed stale single-file data pack: {SINGLE_FILE.name}")
         for name in REQUIRED_FILES:
             if not (args.deploy_dir / name).is_file():
                 fail(f"deploy check failed, missing {name} in {args.deploy_dir}")

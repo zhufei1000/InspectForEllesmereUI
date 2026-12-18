@@ -107,8 +107,11 @@ function UnitName() return "Tester" end
 UIParent=CreateFrame("Frame")
 PaperDollFrame=CreateFrame("Frame")
 CharacterFrame=CreateFrame("Frame")
-GameTooltip={lines={}, SetOwner=function() end, SetText=function() end, SetHyperlink=function() end, Show=function() end, Hide=function() end,
-    AddLine=function(self,text) self.lines[#self.lines+1]=text end}
+GameTooltip={lines={}, colors={}, SetOwner=function() end, SetText=function(self,text) self.title=text end, SetHyperlink=function() end, Show=function() end, Hide=function() end,
+    AddLine=function(self,text,r,g,b)
+        self.lines[#self.lines+1]=text
+        self.colors[#self.lines]={r,g,b}
+    end}
 local function itemLink(id, suffix) return "|cffa335ee|Hitem:"..id..":0:"..(suffix or "0:0:0:0").."|h[Item "..id.."]|h|r" end
 local function upgradeLink(id, bonuses, modifiers)
     return itemLink(id, "0:0:0:0:0::90:71:0:16:"..#bonuses..":"..table.concat(bonuses, ":")..(modifiers or ""))
@@ -211,10 +214,19 @@ for _,lang in ipairs({"enUS","zhTW","zhCN","ruRU"}) do
 end
 assert(loadfile("EllesmereSkin.lua"))("QFXGearBrief",ns)
 assert(loadfile("InspectFonts.lua"))("QFXGearBrief",ns)
+assert(loadfile("DisplayStyles.lua"))("QFXGearBrief",ns)
+assert(loadfile("GearItemCache.lua"))("QFXGearBrief",ns)
+assert(loadfile("GearIcons.lua"))("QFXGearBrief",ns)
+assert(loadfile("GearIconLayout.lua"))("QFXGearBrief",ns)
 assert(loadfile("GearLevels.lua"))("QFXGearBrief",ns)
+assert(loadfile("InspectItems.lua"))("QFXGearBrief",ns)
 assert(loadfile("InspectUnit.lua"))("QFXGearBrief",ns)
 assert(loadfile("InspectUnitGemAndEnchant.lua"))("QFXGearBrief",ns)
+local greenStatReads, testGreenStats = 0, nil
+local originalGetItemStats = C_Item.GetItemStats
+C_Item.GetItemStats = function(...) greenStatReads = greenStatReads + 1; return testGreenStats or originalGetItemStats(...) end
 assert(loadfile("PluginGreenState.lua"))("QFXGearBrief",ns)
+C_Item.GetItemStats = originalGetItemStats
 C_SpecializationInfo={GetSpecialization=function() return 1 end,GetSpecializationInfo=function() return 71,"Arms",nil,123 end,
     GetInspectSpecialization=function() return 72 end}
 function GetSpecializationInfoByID() return 72,"Fury",nil,123 end
@@ -236,18 +248,18 @@ end
 assert(panel.item1.link==inventory.player[1],"Inventory instance link must survive GetItemInfo")
 assert(panel.item1.itemString.text:find("|cffa335ee[Hero 6/6]|r",1,true),"Hero track prefix uses the epic quality color")
 local heroColor=panel.item1.levelString.textColor
-assert(abs(heroColor[1]-163/255)<1e-6 and abs(heroColor[2]-53/255)<1e-6 and abs(heroColor[3]-238/255)<1e-6,"Hero item level shares the track color")
+assert(abs(heroColor[1]-1)<1e-6 and abs(heroColor[2]-.30)<1e-6 and abs(heroColor[3]-1)<1e-6,"Hero level uses the same pink as the icon")
 assert(panel.item2.itemString.text:find((ns.L and ns.L.NoUpgradeTrack) or "No upgrade track",1,true))
 local qualityColor=panel.item2.levelString.textColor
-assert(qualityColor[1]==1 and qualityColor[2]==0.82 and qualityColor[3]==0,"Items without an active track use their quality color")
+assert(qualityColor[1]==1 and qualityColor[2]==1 and qualityColor[3]==1,"Untracked gear uses the same white as the icon")
 assert(panel.item15.itemString.text:find((ns.L and ns.L.CraftedEquipment) or "Crafted",1,true))
 local paletteParent=CreateFrame("Frame")
 local paletteInventory=inventory.player
 local trackCases={
-    {110,"|cff0070dd","Mythic+ 2/6",0,112/255,221/255},
-    {111,"|cff1eff00","Veteran 3/6",30/255,1,0},
-    {112,"|cffffffff","Explorer 1/6",1,1,1},
-    {113,"|cffff7d00","Myth 4/6",1,125/255,0},
+    {110,"|cff0070dd","Mythic+ 2/6",0,.44,.87},
+    {111,"|cff1eff00","Veteran 3/6",.12,1,0},
+    {112,"|cffffffff","Explorer 1/6",.62,.62,.62},
+    {113,"|cffff7d00","Myth 4/6",1,.50,0},
 }
 for _,case in ipairs(trackCases) do
     inventory.player={[1]=itemLink(101),[2]=itemLink(case[1])}
@@ -343,6 +355,14 @@ panel:Hide()
 assert(HasTask(other.gemTaskKey),"Hiding one panel must not cancel another")
 panel=ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.xicon1:IsShown(),"Reopen shows cached gems")
+combat=true
+panel:Hide()
+ShowInspectItemListFrame("player",parent,321,321)
+assert(panel.xicon1:IsShown() and panel.xicon2:IsShown() and not HasTask(panel.gemTaskKey))
+inventory.player[1]=itemLink(104)
+ShowInspectItemListFrame("player",parent,321,321)
+assert(not panel.xicon1:IsShown() and not panel.xicon2:IsShown())
+combat=false
 inventory.player[1]=itemLink(105,"204:0:0:0")
 panel=ShowInspectItemListFrame("player",parent,321,321)
 assert(HasTask(panel.gemTaskKey),"New task starts even while removed task is pending cleanup")
@@ -354,7 +374,10 @@ assert(not panel.xicon1:IsShown(),"No gems remain after changing to unsocketed g
 loaded[203]=true
 event:event("ITEM_DATA_LOAD_RESULT",203,true)
 tick(4.1)
-assert(other.xicon1.title==EMPTY_SOCKET_PRISMATIC and other.xicon2.itemLink==itemLink(203),"Real empty socket settles")
+assert(other.xicon1.title==ns.L.NoGemSocketed and other.xicon2.itemLink==itemLink(203),"Real empty socket settles")
+other.xicon1.scripts.OnEnter(other.xicon1)
+assert(GameTooltip.lines[1]==recommendations.L.gems and GameTooltip.lines[2]==ns.L.NoGemSocketed)
+assert(GameTooltip.colors[2][1]==1 and GameTooltip.colors[2][2]==0.3 and GameTooltip.colors[2][3]==0.3)
 assert(not HasTask(other.gemTaskKey),"Socket retry terminates")
 local allocated=created
 for i=1,20 do
@@ -364,7 +387,7 @@ end
 assert(created==allocated,"Repeated refreshes reuse icon frames")
 ShowInspectItemListFrame("target",otherParent,321,321)
 tick(5.5)
-assert(other.xicon1.title==EMPTY_SOCKET_PRISMATIC,"Expired retry also settles empty socket state")
+assert(other.xicon1.title==ns.L.NoGemSocketed,"Expired retry also settles empty socket state")
 other:Hide()
 tick(0.25)
 event:event("GET_ITEM_INFO_RECEIVED",203,true)
@@ -384,17 +407,17 @@ inventory.target[2] = mythLink
 other = ShowInspectItemListFrame("target",otherParent,321,321)
 assert(other.item2.itemString.text=="|cffff3b3b[Myth 8/6]|r "..mythLink,"Venomforged track prefix is vivid red based on its bonus ID")
 local venomColor=other.item2.levelString.textColor
-assert(venomColor[1]==1 and abs(venomColor[2]-125/255)<1e-6 and venomColor[3]==0,"Venomforged item level keeps the Myth track color")
+assert(venomColor[1]==1 and abs(venomColor[2]-.50)<1e-6 and venomColor[3]==0,"Venomforged item level keeps the Myth track color")
 inventory.target[2] = nil
 
 inventory.player[2] = upgradeLink(108, {900,12848})
 ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.item2.itemString.text:find("|cffff3b3b[Hero 8/6]|r",1,true),"Venomforged Hero also uses the red track prefix")
-assert(abs(panel.item2.levelString.textColor[1]-163/255)<1e-6 and abs(panel.item2.levelString.textColor[2]-53/255)<1e-6 and abs(panel.item2.levelString.textColor[3]-238/255)<1e-6,"Venomforged Hero item level keeps its purple track color")
+assert(abs(panel.item2.levelString.textColor[1]-1)<1e-6 and abs(panel.item2.levelString.textColor[2]-.30)<1e-6 and abs(panel.item2.levelString.textColor[3]-1)<1e-6,"Venomforged Hero item level keeps its purple track color")
 inventory.player[2] = upgradeLink(109, {900}, ":1:9:12856")
 ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.item2.itemString.text:find("|cffff7d00[Myth 9/6]|r",1,true),"A non-Venomforged elevated item keeps the ordinary Myth palette")
-assert(panel.item2.levelString.textColor[1]==1 and abs(panel.item2.levelString.textColor[2]-125/255)<1e-6,"Ordinary item level colors are not driven by numeric cap comparisons")
+assert(panel.item2.levelString.textColor[1]==1 and abs(panel.item2.levelString.textColor[2]-.50)<1e-6,"Ordinary item level colors are not driven by numeric cap comparisons")
 
 inventory.player[2] = upgradeLink(101, {12856})
 inventory.player[16] = upgradeLink(102, {13852,900})
@@ -408,19 +431,19 @@ inventory.player[2] = itemLink(106)
 ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.item2.itemString.text==inventory.player[2],"Hidden track text keeps the raw item name and link")
 local disabledMythColor=panel.item2.levelString.textColor
-assert(abs(disabledMythColor[1]-1)<1e-6 and abs(disabledMythColor[2]-125/255)<1e-6 and disabledMythColor[3]==0,
+assert(abs(disabledMythColor[1]-1)<1e-6 and abs(disabledMythColor[2]-.50)<1e-6 and disabledMythColor[3]==0,
     "Item level remains Myth orange when track text is hidden")
 QFXGearBriefDB.ShowUpgradeInfo=true
 ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.item2.itemString.text:find("|cffff7d00[Myth]|r",1,true),"Re-enabling track text restores the cached colored prefix")
 local enabledMythColor=panel.item2.levelString.textColor
-assert(abs(enabledMythColor[1]-1)<1e-6 and abs(enabledMythColor[2]-125/255)<1e-6 and enabledMythColor[3]==0,
+assert(abs(enabledMythColor[1]-1)<1e-6 and abs(enabledMythColor[2]-.50)<1e-6 and enabledMythColor[3]==0,
     "Showing or hiding track text does not alter item level color")
 QFXGearBriefDB.ShowUpgradeInfo=false
 ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.item2.itemString.text==inventory.player[2],"Hiding track text again removes only the prefix")
 local rehiddenMythColor=panel.item2.levelString.textColor
-assert(abs(rehiddenMythColor[1]-1)<1e-6 and abs(rehiddenMythColor[2]-125/255)<1e-6 and rehiddenMythColor[3]==0,
+assert(abs(rehiddenMythColor[1]-1)<1e-6 and abs(rehiddenMythColor[2]-.50)<1e-6 and rehiddenMythColor[3]==0,
     "Track color remains applied after toggling the prefix off")
 inventory.player[16]=itemLink(102):gsub("item:102:0:","item:102:9001:")
 ShowInspectItemListFrame("player",parent,321,321)
@@ -480,8 +503,35 @@ if locale:sub(1, 2) == "zh" then
     event:trigger("INSPECT_GREEN_STATE_CHANGED")
     assert(panel.item1.label:IsShown() ~= not not greenState, "Restoring the setting restores the selected label mode")
 end
+if greenState then
+    local row, hidden, oldSecret = panel.item1, {}, issecretvalue
+    local flag = row.ITEM_MOD_HASTE_RATING_SHORT
+    local oldAlpha = flag.SetAlpha
+    function flag:SetAlpha(value) self.testAlpha = value end
+    function issecretvalue(value) return rawequal(value, hidden) end
+    row.greenStatsLink = nil
+    testGreenStats = {ITEM_MOD_HASTE_RATING_SHORT=hidden}
+    event:trigger("INSPECT_ITEMFRAME_UPDATED", row)
+    assert(flag.testAlpha == 0.05)
+    testGreenStats.ITEM_MOD_HASTE_RATING_SHORT = 45
+    event:trigger("INSPECT_ITEMFRAME_UPDATED", row)
+    assert(flag.testAlpha == 1, "same link retries a restricted stat field")
+    flag.SetAlpha, issecretvalue, testGreenStats = oldAlpha, oldSecret, nil
+    row.greenStatsLink = nil
+    event:trigger("INSPECT_ITEMFRAME_UPDATED", row)
+    greenStatReads = 0
+    ShowInspectItemListFrame("player", parent, 321, 321)
+    assert(greenStatReads == 0, "repeated panel refreshes reuse cached stat flags for unchanged item links")
+end
 ShowInspectItemListFrame("player",parent,321,321)
 assert(panel.item1.badgeString.text=="[BIS]" and panel.item2.badgeString.text=="[TOP|cff00e6e61|r]" and panel.item15.badgeString.text=="[TOP|cff00e6e612|r]","Sidebar displays two-digit ranks independently of the upgrade-prefix preference")
+combat=true
+panel:Hide()
+ShowInspectItemListFrame("player",parent,321,321)
+assert(panel.item1.badgeString.text=="[BIS]" and panel.item15.badgeString.text=="[TOP|cff00e6e612|r]")
+assert(enchantPanel:IsShown() and not HasTask(panel.gemTaskKey))
+assert(not recommendations.C.Spec("target",true))
+combat=false
 for i=1,16 do
     local row=panel["item"..i]
     assert(row.badgeString.point[4]==panel.item1.badgeString.point[4] and row.badgeString:GetWidth()==panel.item1.badgeString:GetWidth(),"Recommendation badges share a measured column")
@@ -499,6 +549,81 @@ enchantPanel.scripts.OnEnter(enchantPanel)
 assert(GameTooltip.lines[1]==recommendations.L.enchant and GameTooltip.lines[2]==recommendations.L.missingEnchant and GameTooltip.lines[3]==" ","Star tooltip explains an unenchanted item without the unavailable message")
 other=ShowInspectItemListFrame("target",otherParent,321,321)
 recommendations.data=playerData
+do
+    targetData.gemTables={primaryGems={{itemID=201,usage=.72}},secondaryGems={{itemID=202,usage=.35}}}
+    for i=1,2 do
+        GameTooltip.lines={}
+        local icon=other["xicon"..i]
+        icon.scripts.OnEnter(icon)
+        local offset=icon.itemLink and 0 or (GameTooltip.lines[1]==recommendations.L.gems and 2 or 0)
+        assert(GameTooltip.lines[offset+2]==recommendations.L.primaryGems and GameTooltip.lines[offset+3]:find("72.0%",1,true))
+        assert(GameTooltip.lines[offset+5]==recommendations.L.secondaryGems and GameTooltip.lines[offset+6]:find("35.0%",1,true))
+    end
+    assert(#GameTooltip.lines==6 and GameTooltip.colors[6][1]==1)
+    targetData.gemTables.secondaryGems[1].itemID=203
+    GameTooltip.lines={}
+    other.xicon2.scripts.OnEnter(other.xicon2)
+    assert(#GameTooltip.lines==6 and GameTooltip.colors[6][1]==0.25 and GameTooltip.colors[6][3]==0.35)
+    assert(not GameTooltip.lines[6]:find(recommendations.L.equipped,1,true) and GameTooltip.colors[3][1]==1)
+    GameTooltip.lines={}
+    other.xicon1.scripts.OnEnter(other.xicon1)
+    assert(GameTooltip.colors[#GameTooltip.lines][1]==1)
+    targetData.gemTables=nil
+    GameTooltip.lines={}
+    other.xicon2.scripts.OnEnter(other.xicon2)
+    assert(#GameTooltip.lines==0)
+    local ring=itemLink(102):gsub("item:102:0:","item:102:9002:")
+    inventory.target[11]=ring
+    targetData.gearSlots[11]={enchantList={{itemID=300,usage=.75},{itemID=301,usage=.12}}}
+    targetData.gearSlots[12]={enchant={itemID=300,enchantID=9001}}
+    ShowInspectItemListFrame("target",otherParent,321,321)
+    local star=other.slotCache[11].row.enchantFrame
+    assert(star.enchantState=="mismatch")
+    star.scripts.OnEnter(star)
+    assert(GameTooltip.lines[2]==recommendations.L.enchantMismatch and GameTooltip.lines[3]==" " and #GameTooltip.lines==5)
+    assert(GameTooltip.lines[4]:find("75.0%",1,true) and GameTooltip.lines[5]:find("12.0%",1,true))
+    assert(GameTooltip.colors[4][1]==1 and GameTooltip.colors[5][1]==1)
+    targetData.gearSlots[11].enchantList[2].enchantID=9002
+    GameTooltip.lines={}
+    star.scripts.OnEnter(star)
+    assert(GameTooltip.colors[5][1]==0.25 and #GameTooltip.lines==5)
+    -- Bundled rankings often carry only an item ID, not the equipped effect ID.
+    targetData.gearSlots[11].enchantList[2]={itemID=243983,usage=.12}
+    inventory.target[11]=ring:gsub(":9002:",":7993:")
+    ShowInspectItemListFrame("target",otherParent,321,321)
+    GameTooltip.lines={}
+    star.scripts.OnEnter(star)
+    assert(GameTooltip.colors[5][1]==0.25 and #GameTooltip.lines==5)
+    local originalLabel=recommendations.ItemLabel
+    recommendations.ItemLabel=function(self,id,...)
+        if id==243987 then return "附魔戒指 - 自然之怒" end
+        return originalLabel(self,id,...)
+    end
+    targetData.gearSlots[11].enchantList[3]={itemID=243987,usage=.047}
+    star.currentEnchantID=9002
+    star.currentEnchantText="附魔戒指 - 自然之怒 |A:Professions-ChatIcon-Quality-Tier2:14:14|a"
+    GameTooltip.lines={}
+    star.scripts.OnEnter(star)
+    assert(#GameTooltip.lines==6 and GameTooltip.colors[5][1]==1 and GameTooltip.colors[6][1]==0.25)
+    assert(GameTooltip.lines[6]=="3. 附魔戒指 - 自然之怒 · 4.7%")
+    for _,effect in ipairs({7997,7995,7996,7994}) do
+        inventory.target[11]=ring:gsub(":9002:",":"..effect..":")
+        ShowInspectItemListFrame("target",otherParent,321,321)
+        assert(star.currentEnchantID==effect)
+        GameTooltip.lines={}
+        star.scripts.OnEnter(star)
+        assert((GameTooltip.colors[6][1]==0.25)==(effect==7997 or effect==7996),
+            "Nature's Fury must not match the other critical strike enchant")
+    end
+    recommendations.ItemLabel=originalLabel
+    targetData.gearSlots[12]=nil
+    ShowInspectItemListFrame("target",otherParent,321,321)
+    GameTooltip.lines={}
+    star.scripts.OnEnter(star)
+    assert(star.enchantState=="unknown" and GameTooltip.lines[4]:find("75.0%",1,true))
+    inventory.target[11],targetData.gearSlots[11]=nil,nil
+    ShowInspectItemListFrame("target",otherParent,321,321)
+end
 assert(other.item1.badgeString.text=="[TOP|cff00e6e61|r]" and other.item1.enchantFrame.enchant.enchantID==7777,"Inspected unit uses its own specialization, independent of the recommendation owner")
 inventory.player[16]=itemLink(102):gsub("item:102:0:","item:102:9002:")
 recommendations.mode="raid"
@@ -594,6 +719,12 @@ ns.SetSetting("ShowInspectItemSheet",false)
 ns.SetSetting("ShowInspectItemSheet",true)
 local target=InspectFrame.inspectFrame
 assert(target and target:IsShown())
+inventory.target[2]=itemLink(108)
+ns.SetSetting("ShowColoredItemLevelString",true)
+assert(character.item2.levelString.textColor[2]==0.82 and target.item2.levelString.textColor[2]==0.82)
+ns.SetSetting("ShowColoredItemLevelString",false)
+assert(character.item2.levelString.textColor[2]==0.50 and target.item2.levelString.textColor[2]==0.30)
+inventory.target[2]=nil
 ns.SetSetting("ShowInspectAngularBorder",true)
 if not useSkin then assert(target.backdrop.edgeSize==1 and character.backdrop.edgeSize==1) end
 ns.SetSetting("ShowInspectAngularBorder",false)

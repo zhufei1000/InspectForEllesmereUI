@@ -3,6 +3,124 @@ local W, L = ns.QFXWidgets, ns.L
 local window
 local width, height, navWidth = 920, 620, 156
 
+-- QFXWidgets' color swatch opens Blizzard's ColorPickerFrame at its default
+-- dialog strata. This window uses FULLSCREEN_DIALOG, so raise the picker above
+-- it, replace the Blizzard dialog chrome with the QFX skin, and anchor it
+-- beside the clicked swatch instead of the center of the screen.
+local function PickerTitle()
+    return rawget(_G, "COLOR_PICKER") or "Color Picker"
+end
+
+local function RaiseColorPicker(swatch)
+    local picker = rawget(_G, "ColorPickerFrame")
+    if not picker then return end
+    if picker.SetFrameStrata then picker:SetFrameStrata("FULLSCREEN_DIALOG") end
+    if picker.SetClampedToScreen then picker:SetClampedToScreen(true) end
+    if picker.SetFrameLevel then picker:SetFrameLevel(swatch:GetFrameLevel() + 10) end
+end
+
+local function ConfirmPicker(picker)
+    if picker.OnOkay then picker:OnOkay()
+    elseif picker.Footer and picker.Footer.OkayButton then picker.Footer.OkayButton:Click() end
+end
+
+local function CancelPicker(picker)
+    if picker.OnCancel then picker:OnCancel()
+    elseif picker.Footer and picker.Footer.CancelButton then picker.Footer.CancelButton:Click() end
+end
+
+local function PickerButton(picker, width, text, onClick, primary)
+    local S = W:Tokens()
+    local button = CreateFrame("Button", nil, picker)
+    button:SetSize(width, (W.Theme.controlH or 20) + 4)
+    local base = S.buttonBg or S.controlBg or { 0.04, 0.145, 0.245, 0.97 }
+    local hover = S.buttonBgHi or S.controlBgHi or base
+    local border = primary and (S.accent or S.borderHi) or (S.buttonBorder or S.border)
+    local bg = button:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(base[1], base[2], base[3], base[4] or 1)
+    local brd = W.Border(button, button:GetFrameLevel(), border, 1, 1)
+    local label = W.Font(button, S.textSize or 13)
+    local tc = S.text or { 0.925, 0.965, 1, 1 }
+    label:SetTextColor(tc[1], tc[2], tc[3], tc[4] or 1)
+    label:SetPoint("CENTER")
+    label:SetText(text)
+    button:SetScript("OnEnter", function()
+        bg:SetColorTexture(hover[1], hover[2], hover[3], hover[4] or 1)
+        if brd and brd._setBorder then brd._setBorder(S.borderHi or border) end
+    end)
+    button:SetScript("OnLeave", function()
+        bg:SetColorTexture(base[1], base[2], base[3], base[4] or 1)
+        if brd and brd._setBorder then brd._setBorder(border) end
+    end)
+    button:SetScript("OnClick", function(self) onClick(self) end)
+    return button
+end
+
+local function StyleColorPicker(picker)
+    if picker._qfxGearBriefStyled then return end
+    picker._qfxGearBriefStyled = true
+    local S = W:Tokens() or {}
+    -- Keep the native ColorSelect, hex box and drag bar; replace only the dialog chrome.
+    for _, key in ipairs({ "Border", "Header", "Footer" }) do
+        local child = picker[key]
+        if child and child.Hide then child:Hide() end
+    end
+    if W.SkinFrame then
+        W:SkinFrame(picker, { bg = S.menuBg or S.controlBg, border = S.border or S.borderHi })
+    end
+    local tc = S.text or { 0.925, 0.965, 1, 1 }
+    local title = W.Font(picker, 14)
+    title:SetTextColor(tc[1], tc[2], tc[3], tc[4] or 1)
+    title:SetPoint("TOPLEFT", picker, "TOPLEFT", 14, -8)
+    title:SetText(PickerTitle())
+    picker._qfxTitle = title
+    if W.CloseButton then
+        picker._qfxClose = W:CloseButton(picker, { size = 22, insetX = -6, insetY = -6,
+            onClick = function() CancelPicker(picker) end })
+    end
+    local hex = picker.Content and picker.Content.HexBox
+    if hex then
+        local muted = S.textMuted
+        if muted and hex.Hash and hex.Hash.SetTextColor then
+            hex.Hash:SetTextColor(muted[1], muted[2], muted[3], muted[4] or 1)
+        end
+        if hex.SetTextColor then hex:SetTextColor(tc[1], tc[2], tc[3], tc[4] or 1) end
+    end
+    local buttonWidth = math.floor(((picker:GetWidth() or 331) - 51) / 2)
+    picker._qfxConfirm = PickerButton(picker, buttonWidth, rawget(_G, "OKAY") or "OK",
+        function() ConfirmPicker(picker) end, true)
+    picker._qfxConfirm:SetPoint("BOTTOMLEFT", picker, "BOTTOMLEFT", 20, 10)
+    picker._qfxCancel = PickerButton(picker, buttonWidth, rawget(_G, "CANCEL") or "Cancel",
+        function() CancelPicker(picker) end, false)
+    picker._qfxCancel:SetPoint("BOTTOMRIGHT", picker, "BOTTOMRIGHT", -20, 10)
+end
+
+local function PlaceColorPicker(picker, swatch)
+    if picker.ClearAllPoints then picker:ClearAllPoints() end
+    if picker.SetPoint then picker:SetPoint("TOPRIGHT", swatch, "TOPLEFT", -10, 8) end
+    if picker.SetClampedToScreen then picker:SetClampedToScreen(true) end
+end
+
+local function ArmColorSwatch(region, cfg)
+    if not region or not cfg or cfg.type ~= "color" then return end
+    local swatch = region._control
+    if not swatch or swatch._qfxRaisePicker or not swatch.GetScript then return end
+    local click = swatch:GetScript("OnClick")
+    if not click then return end
+    swatch._qfxRaisePicker = true
+    swatch:SetScript("OnClick", function(self, button, down)
+        RaiseColorPicker(self)
+        local result = click(self, button, down)
+        local picker = rawget(_G, "ColorPickerFrame")
+        if picker and (not picker.IsShown or picker:IsShown()) then
+            StyleColorPicker(picker)
+            PlaceColorPicker(picker, self)
+        end
+        return result
+    end)
+end
+
 -- Adapt the manager's definitions to the same controls in a standalone page.
 local function BuildPage(host, tab)
     local scroll = W:ScrollPage(host, {reserveBar = true})
@@ -17,9 +135,9 @@ local function BuildPage(host, tab)
         end
         -- A menu or slider drag can outlive the state in which it started.
         local commit = cfg.setValue
-        cfg.setValue = function(value)
+        cfg.setValue = function(...)
             if W:IsDisabled(cfg) then ns.RefreshSettings(); return end
-            commit(value)
+            commit(...)
         end
         measure:SetText(cfg.text)
         local controlWidth = cfg.width or W:Tokens().toggleW or W.Theme.controlH * 2
@@ -32,6 +150,9 @@ local function BuildPage(host, tab)
         function section:Check(label, get, set, tip, options)
             add(self, {type = "toggle", text = label, getValue = get, setValue = set,
                 tooltip = tip, destination = options and options.destination}, options)
+        end
+        function section:Color(label, get, set, options)
+            add(self, {type = "color", text = label, getValue = get, setValue = set}, options)
         end
         function section:Dropdown(label, get, set, choices, _, _, options)
             local values, order = {}, {}
@@ -58,9 +179,14 @@ local function BuildPage(host, tab)
                     window:SelectPage(left.destination)
                 end}
             elseif not paired then
-                right = nil
+                -- Odd narrow control: stay in the left half of the two-column
+                -- grid with a blank right cell. Intentionally wide rows keep
+                -- spanning both columns.
+                right = (not left.wide) and (W.EmptyCell or {type = "label", text = ""}) or nil
             end
-            local _, rowHeight = W:DualRow(content, y, left, right)
+            local row, rowHeight = W:DualRow(content, y, left, right)
+            if left.type == "color" then ArmColorSwatch(row._leftRegion, left) end
+            if right and right.type == "color" then ArmColorSwatch(row._rightRegion, right) end
             y = y - rowHeight
             i = i + (paired and 2 or 1)
         end
@@ -79,9 +205,27 @@ local function BuildPage(host, tab)
             setValue = function(v) r:SetUpgradeTolerance(v) end})
         page:AddSection(s)
         hint(L.UpgradeHint)
+
+        local styles = ns.DisplayStyles
+        local arrows = page:NewSection(L.ArrowSection)
+        local choices = {{value = "AUTO", text = L.ArrowAuto}}
+        for _, choice in ipairs(ns.GetAnchorOptions()) do choices[#choices+1] = choice end
+        arrows:Dropdown(L.UpgradeArrowPoint, function() return styles.ArrowValue("UpgradeArrowPoint") end,
+            function(value) ns.SetSetting("UpgradeArrowPoint", value) end, choices)
+        local function arrowSlider(key)
+            local range = styles.ArrowRanges[key]
+            add(arrows, {type = "slider", text = L[key], min = range[1], max = range[2], step = 1,
+                steppers = true, wide = true, trackWidth = W.Theme.trackWidth * 2,
+                getValue = function() return styles.ArrowValue(key) end,
+                setValue = function(value) ns.SetSetting(key, value) end})
+        end
+        arrowSlider("UpgradeArrowSize")
+        arrowSlider("UpgradeArrowLevel")
+        page:AddSection(arrows)
+        hint(L.ArrowHint)
     else
         tab.build(page)
-        local notes = {quick = L.MasterHint, durability = L.GearDurabilityTip, progress = L.ProgressHint,
+        local notes = {quick = L.MasterHint, slots = L.SlotTip, durability = L.GearDurabilityTip, progress = L.ProgressHint,
             gems = L.PaperDollSocketsTip, enchants = L.PaperDollEnchantTip, panel = L.ListHint}
         if notes[tab.key] then hint(notes[tab.key]) end
     end
@@ -113,13 +257,14 @@ local function CreateWindow()
 
     -- Local artwork must not replace the shared factory's brand in other addons.
     local root = "Interface\\AddOns\\" .. addon .. "\\texture\\settings\\"
-    local factory = setmetatable({fixedCopyDialogs = {}, Brand = setmetatable({
-        logo = root .. "brand-extension-emblem.blp", watermark = root .. "brand-watermark-v3.blp",
+    local factory = setmetatable({Brand = setmetatable({
+        logo = root .. "qfx-gearbrief.blp", logoRatio = 1,
+        watermark = root .. "brand-watermark-v3.blp",
         contactRoot = root,
     }, {__index = W.Brand})}, {__index = W})
     local chrome = factory:AddonWindow(frame, {
         title = "QFX GearBrief", locale = GetLocale(), version = C_AddOns.GetAddOnMetadata(addon, "Version"),
-        repository = "https://github.com/zhufei1000/InspectForEllesmereUI",
+        repository = "https://github.com/zhufei1000/QFXGearBrief",
     })
     local command = CreateFrame("Button", nil, chrome.content)
     frame.commandButton = command
@@ -177,7 +322,7 @@ local function CreateWindow()
         byKey[tab.key] = tab
     end
     if ns.Recommendations and ns.Recommendations.GetUpgradeTolerance then
-        byKey.upgrades = {key = "upgrades", label = L.BagUpgrades}
+        byKey.upgrades = {key = "upgrades", label = L.Bags}
         tabs[#tabs+1] = byKey.upgrades
     end
     frame.pages, frame.active = {}, "quick"

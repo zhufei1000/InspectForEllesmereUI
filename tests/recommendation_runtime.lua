@@ -103,7 +103,7 @@ else assert(ns.L.Other=="Other frames") end
 local skinnedButtons=0
 if skin then EllesmereUI={RegisterSkin=function(_,fn) fn({Shell=function() end,Inset=function() end,Panel=function() end,CloseButton=function() end,Font=function() end,OnLooksChanged=function() end,Button=function() skinnedButtons=skinnedButtons+1 end,SquareIcon=function() end}) end} end
 assert(loadfile("EllesmereSkin.lua"))("QFXGearBrief",ns)
-for _,file in ipairs({"Locale","Compat","Core","Stats","Sources","Gear","Consumables","Panel"}) do assert(loadfile("Recommendation"..file..".lua"))("QFXGearBrief",ns) end
+for _,file in ipairs({"Locale","Compat","Core","Stats","Sources","Gear","Consumables","Panel","PanelRefresh"}) do assert(loadfile("Recommendation"..file..".lua"))("QFXGearBrief",ns) end
 local R=ns.Recommendations
 local function topLabel(rank)
     return ("TOP|cff00e6e6%d|r"):format(rank)
@@ -630,3 +630,89 @@ if TEST_READ_ADDON then
 end
 if skin then assert(skinnedButtons>=3,"recommendation buttons missed EllesmereUI bridge") end
 print("PASS "..locale.." "..(skin and "EllesmereUI" or "native").."; "..created.." frames, bounded allocations")
+
+-- Cache a verified projection mismatch, but retry incomplete tooltip and stats reads.
+if locale=="enUS" and not skin then
+    assert(loadfile("GearItemCache.lua"))("QFXGearBrief",ns)
+    assert(loadfile("RecommendationUpgradeData.lua"))("QFXGearBrief",ns)
+    assert(loadfile("RecommendationUpgradeItems.lua"))("QFXGearBrief",ns)
+    local Items = ns.UpgradeItems
+    local scans, statsCalls, levelCalls, ready = 0, 0, 0, false
+    local savedInstant, savedInfo, savedLevel = C_Item.GetItemInfoInstant, C_Item.GetItemInfo, C_Item.GetDetailedItemLevelInfo
+    local savedUpgrade, savedStats = C_Item.GetItemUpgradeInfo, C_Item.GetItemStats
+    local savedTooltip, savedEnum = C_TooltipInfo, Enum
+    local function probeID(value) return tonumber(type(value)=="string" and value:match("^item:(%d+)")) end
+    C_Item.GetItemInfoInstant = function(value)
+        local id = probeID(value)
+        return id, nil, nil, id >= 123 and "INVTYPE_NECK" or "INVTYPE_WRIST", nil, 4, id >= 123 and 0 or 2
+    end
+    C_Item.GetItemInfo = function(value)
+        local id = probeID(value)
+        return "Probe "..id, value, 4, id >= 123 and 180 or 305, 1, nil, nil, nil, nil, 134400, nil, nil, nil, nil, nil, nil
+    end
+    C_Item.GetDetailedItemLevelInfo = function(value)
+        levelCalls = levelCalls + 1
+        local id = probeID(value)
+        if id == 101 then return 305 end
+        if id == 123 or id == 124 then return 180 end
+    end
+    C_Item.GetItemUpgradeInfo = function(value)
+        if probeID(value) == 101 then return {currentLevel=1, maxLevel=6, maxItemLevel=321} end
+    end
+    C_Item.GetItemStats = function(value)
+        statsCalls = statsCalls + 1
+        if not ready and probeID(value) == 124 then return end
+        return {ITEM_MOD_CRIT_RATING_SHORT=10, ITEM_MOD_HASTE_RATING_SHORT=0,
+            ITEM_MOD_MASTERY_RATING_SHORT=0, ITEM_MOD_VERSATILITY=0}
+    end
+    C_TooltipInfo = {GetHyperlink=function(value)
+        scans = scans + 1
+        if not ready and value:match("^item:123") then return end
+        return {lines={{type=0}}}
+    end}
+    Enum = {TooltipDataLineType={ItemSpellTriggerOnUse=44, ItemSpellTriggerOnEquip=45,
+        ItemSpellTriggerOnProc=46, ErrorLine=42}}
+    local function assertCachedNegative(link, label)
+        local item = assert(Items.Get(link), label.." probe item is parsed")
+        assert(Items.Ratings(item) == nil, label.." has no usable ratings")
+        local beforeScans, beforeStats, beforeLevels = scans, statsCalls, levelCalls
+        assert(Items.Ratings(item) == nil, label.." remains unusable on a repeat lookup")
+        assert(scans == beforeScans and statsCalls == beforeStats and levelCalls == beforeLevels,
+            label.." must not rescan tooltip, stats or item level on repeat rating lookups")
+    end
+    assertCachedNegative("item:101:0:0:0:0:0:0:0:90:64::16:2:6652:12841:1:28:3210:",
+        "failed max-rank projection")
+    for id=123,124 do
+        ready = false
+        local item = assert(Items.Get("item:"..id..":0:0:0:0:0:0:0:90:64::16:0:"))
+        assert(Items.Ratings(item) == nil, "incomplete reads have no rating")
+        ready = true
+        local ratings = assert(Items.Ratings(item), "retry after tooltip or stats become available")
+        local beforeScans, beforeStats = scans, statsCalls
+        assert(ratings.crit == 10 and Items.Ratings(item) == ratings)
+        assert(scans == beforeScans and statsCalls == beforeStats, "recovered ratings stay cached")
+    end
+    C_Item.GetItemInfoInstant, C_Item.GetItemInfo, C_Item.GetDetailedItemLevelInfo = savedInstant, savedInfo, savedLevel
+    C_Item.GetItemUpgradeInfo, C_Item.GetItemStats = savedUpgrade, savedStats
+    C_TooltipInfo, Enum = savedTooltip, savedEnum
+end
+
+-- Existing character saves must not rescan both legacy tables on every stat
+-- target read or write; only an absent character table migrates once.
+do
+    local calls, realMigrate = 0, ns.MigrateLegacyDatabases
+    ns.MigrateLegacyDatabases = function(...)
+        calls = calls + 1
+        if realMigrate then return realMigrate(...) end
+    end
+    QFXGearBriefCharacterDB = {}
+    R:SetStatTarget(71, "mythic_plus", "crit", "1200")
+    assert(R:GetStatTarget(71, "mythic_plus", "crit") == 1200 and calls == 0,
+        "an existing character table must not rescan legacy migration on stat target access")
+    QFXGearBriefCharacterDB = nil
+    R:SetStatTarget(71, "mythic_plus", "crit", "1300")
+    assert(calls == 1 and R:GetStatTarget(71, "mythic_plus", "crit") == 1300,
+        "a missing character table migrates once before creating itself")
+    QFXGearBriefCharacterDB = nil
+    ns.MigrateLegacyDatabases = realMigrate
+end

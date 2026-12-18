@@ -2,12 +2,12 @@
 # -*- coding: utf-8 -*-
 """把 parse_archon_auto.py 产出的 intermediate JSON 打包成游戏可加载的 QFX 数据插件.
 
-输出(对齐 InspectForEllesmereUI_RealTestData 包结构; 本地内测, 不联网):
+输出(对齐 QFXGearBrief_RealTestData 包结构; 本地内测, 不联网):
   out/archon_addons/QFXGearData/{Core.lua, QFXGearData.toc}
   out/archon_addons/QFXConsumableData/{Core.lua, QFXConsumableData.toc}
   out/archon_addons/QFXGearData_{spec}_{tag}/{Data.lua, ...toc}          x80
   out/archon_addons/QFXConsumableData_{spec}_{tag}/{Data.lua, ...toc}    x80
-  dist/InspectForEllesmereUI_RecommendationData_{version}.zip
+  dist/QFXGearBrief_RecommendationData_{version}.zip
   out/archon_addons/build_report.json
 
 诚实边界(与 Recommendation 模块契约对齐):
@@ -35,7 +35,7 @@ ADDONS_DIR = BASE / "out" / "archon_addons"
 SINGLE_DIR = BASE / "out" / "archon_single"
 SOURCES_DIR = BASE / "fetch" / "sources"
 DIST_DIR = BASE.parents[1] / "dist"
-PROJECT_TOC = BASE.parents[1] / "InspectForEllesmereUI.toc"
+PROJECT_TOC = BASE.parents[1] / "QFXGearBrief.toc"
 CORE_GEAR = BASE.parents[1] / "DataAddons" / "QFXGearData" / "Core.lua"
 CORE_CONS = BASE.parents[1] / "DataAddons" / "QFXConsumableData" / "Core.lua"
 
@@ -505,7 +505,7 @@ def check_lazy_files(lazy_dir: Path, specs_count: int) -> None:
                           "end)()")
     if int(before) != 0:  # type: ignore[arg-type]
         raise SystemExit(f"FAIL: expected 0 datasets before load, got {before}")
-    runtime.eval("_G.InspectForEllesmereUIDataNS.RecommendationData.Load(62)")
+    runtime.eval("_G.QFXGearBriefDataNS.RecommendationData.Load(62)")
     after = runtime.eval("(function()\n"
                          "  local d=0\n"
                          "  for _,api in ipairs({QFXGearData,QFXConsumableData}) do\n"
@@ -747,7 +747,7 @@ def build_single_lua(records: dict, tables: dict | None, version: str,
     modules = {}
     for spec in specs:
         for mode in ("mplus", "raid"):
-            modules[f"{spec}:{MODE_TO_API[mode]}"] = "InspectForEllesmereUIData"
+            modules[f"{spec}:{MODE_TO_API[mode]}"] = "QFXGearBriefData"
     manifest = {
         "seasonID": SEASON_ID, "seasonSlug": SEASON_SLUG, "patch": PATCH,
         "region": REGION, "windowStart": window_start, "windowEnd": window_end,
@@ -760,7 +760,7 @@ def build_single_lua(records: dict, tables: dict | None, version: str,
         item_sources = build_item_sources(records, tables, SEASON_ID)
         source_count = len(item_sources)
         source_block = "\ngear.itemSources = " + lua(item_sources) + "\n"
-    head = f"""-- InspectForEllesmereUI recommendation data (generated, do not edit).
+    head = f"""-- QFXGearBrief recommendation data (generated, do not edit).
 -- Self-contained: provides minimal QFXGearData/QFXConsumableData APIs.
 -- Do not combine with the split QFX core/data addons.
 local SEASON_ID = {SEASON_ID}
@@ -772,7 +772,7 @@ local function hasSplit(name)
 end
 
 if hasSplit("QFXGearData") or hasSplit("QFXConsumableData") then
-    print("|cffff5555InspectForEllesmereUIData|r: split QFX data addons detected; disable them to use this file.")
+    print("|cffff5555QFXGearBriefData|r: split QFX data addons detected; disable them to use this file.")
     return
 end
 
@@ -868,10 +868,10 @@ def check_single_file(path: Path, expected_datasets: int) -> None:
 
 
 def install_single(dest_root: Path) -> Path:
-    dest = dest_root / "InspectForEllesmereUIData"
+    dest = dest_root / "QFXGearBriefData"
     if dest.exists():
         shutil.rmtree(dest)
-    shutil.copytree(SINGLE_DIR / "InspectForEllesmereUIData", dest)
+    shutil.copytree(SINGLE_DIR / "QFXGearBriefData", dest)
     return dest
 
 
@@ -885,7 +885,7 @@ def main() -> None:
     ap.add_argument("--lazy", action="store_true",
                     help="生成 GearData/ 懒加载数据(每专精一文件, 打开面板时才构建数据表)")
     ap.add_argument("--install", type=Path,
-                    help="配合 --single: 生成后复制 InspectForEllesmereUIData 到指定 AddOns 目录")
+                    help="配合 --single: 生成后复制 QFXGearBriefData 到指定 AddOns 目录")
     args = ap.parse_args()
 
     records = load_intermediates()
@@ -932,21 +932,21 @@ def main() -> None:
 
     interface_line = project_interface_line()
     if args.single:
-        out_dir = SINGLE_DIR / "InspectForEllesmereUIData"
+        out_dir = SINGLE_DIR / "QFXGearBriefData"
         out_dir.mkdir(parents=True, exist_ok=True)
         tables = load_source_tables(SOURCES_DIR)
         if tables is None:
             print("WARN: DB2 source tables missing under fetch/sources, itemSources stays empty")
         lua_text, meta = build_single_lua(records, tables, args.version,
                                           window_start, window_end)
-        lua_path = out_dir / "InspectForEllesmereUIData.lua"
+        lua_path = out_dir / "QFXGearBriefData.lua"
         lua_path.write_text(lua_text, encoding="utf-8")
-        (out_dir / "InspectForEllesmereUIData.toc").write_text(
+        (out_dir / "QFXGearBriefData.toc").write_text(
             f"{interface_line}\n\n"
-            "## Title: InspectForEllesmereUIData (internal test)\n\n"
+            "## Title: QFXGearBriefData (internal test)\n\n"
             f"## Version: {args.version}\n\n"
             "## Notes: Self-contained recommendation data; do not combine with split QFX data addons.\n\n"
-            "InspectForEllesmereUIData.lua\n", encoding="utf-8")
+            "QFXGearBriefData.lua\n", encoding="utf-8")
         check_single_file(lua_path, expected_datasets=160)
         print(f"single file: {lua_path} ({lua_path.stat().st_size // 1024} KB), "
               f"item sources: {meta.get('sources', 0)}")
@@ -995,7 +995,7 @@ def main() -> None:
             gname = f"QFXGearData_{spec}_{tag}"
             gear_modules[f"{spec}:{MODE_TO_API[mode]}"] = gname
             gear_src = (
-                f"-- InspectForEllesmereUI recommendation data, internal test only.\n"
+                f"-- QFXGearBrief recommendation data, internal test only.\n"
                 f"if _G.QFXGearData then _G.QFXGearData:Register({spec},\"{MODE_TO_API[mode]}\",{lua(gear_rec)}) end\n")
             write_addon(ADDONS_DIR, gname, f"{gname} (internal test)", "QFXGearData",
                         args.version, {"Data.lua": gear_src}, interface_line)
@@ -1007,7 +1007,7 @@ def main() -> None:
                 cname = f"QFXConsumableData_{spec}_{tag}"
                 cons_modules[f"{spec}:{MODE_TO_API[mode]}"] = cname
                 cons_src = (
-                    f"-- InspectForEllesmereUI recommendation data, internal test only.\n"
+                    f"-- QFXGearBrief recommendation data, internal test only.\n"
                     f"if _G.QFXConsumableData then _G.QFXConsumableData:Register({spec},\"{MODE_TO_API[mode]}\",{lua(cons_rec)}) end\n")
                 write_addon(ADDONS_DIR, cname, f"{cname} (internal test)", "QFXConsumableData",
                             args.version, {"Data.lua": cons_src}, interface_line)
@@ -1048,7 +1048,7 @@ def main() -> None:
 
     if not args.no_zip:
         DIST_DIR.mkdir(parents=True, exist_ok=True)
-        zip_path = DIST_DIR / f"InspectForEllesmereUI_RecommendationData_{args.version}.zip"
+        zip_path = DIST_DIR / f"QFXGearBrief_RecommendationData_{args.version}.zip"
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
             for d in sorted(ADDONS_DIR.iterdir()):
                 if not d.is_dir():

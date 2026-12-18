@@ -41,28 +41,7 @@ local GetItemInfoAPI = C_Item and C_Item.GetItemInfo or GetItemInfo
 local GetItemQualityColorAPI = C_Item and C_Item.GetItemQualityColor or GetItemQualityColor
 local IsEquippableItemAPI = C_Item and C_Item.IsEquippableItem or IsEquippableItem
 local IsArtifactPowerItemAPI = C_Item and C_Item.IsArtifactPowerItem or IsArtifactPowerItem
-local GetInventoryItemDurability = GetInventoryItemDurability
 local itemLevelTaskKeys, nextItemLevelTask = setmetatable({}, {__mode="k"}), 0
-
-local function SafeNumber(value, fallback)
-    if issecretvalue and issecretvalue(value) then return fallback end
-    if (type(value) ~= "number") then
-        return fallback
-    end
-    return value
-end
-
-local function SafeGetSize(frame, fallbackW, fallbackH)
-    local w, h = fallbackW, fallbackH
-    if (frame and frame.GetSize) then
-        local ok, fw, fh = pcall(frame.GetSize, frame)
-        if (ok) then
-            w = SafeNumber(fw, w)
-            h = SafeNumber(fh, h)
-        end
-    end
-    return w, h
-end
 
 local function SafeIsEquippableItem(link)
     if (not IsEquippableItemAPI or type(link) ~= "string") then
@@ -77,21 +56,16 @@ end
 -- AltEquipment has its own switch. Guild News checks its switch in its hook.
 local itemLevelButtons = setmetatable({}, {__mode = "k"})
 
+local function iconVisibility(category)
+    local kind = category == "AltEquipment" and "AltEquipment" or "Other"
+    return ns.GearIcons.LevelEnabled(kind), ns.GearIcons.SlotEnabled(kind)
+end
+
 local function GetItemLevelFrame(self, category)
     itemLevelButtons[self] = true
     if (not self.ItemLevelFrame) then
         local fontAdjust = GetLocale():sub(1,2) == "zh" and 0 or -3
-        local anchor = self.IconBorder or self
-        local w, h = SafeGetSize(self, 32, 32)
-        local ww, hh = SafeGetSize(anchor, w, h)
-        if (ww <= 0 or hh <= 0) then
-            anchor = self.Icon or self.icon or self
-            w, h = SafeGetSize(anchor, w, h)
-        else
-            w, h = min(w, ww), min(h, hh)
-        end
-        if (w <= 0) then w = 32 end
-        if (h <= 0) then h = 32 end
+        local anchor, w, h = ns.GearIcons.Bounds(self)
         self.ItemLevelFrame = CreateFrame("Frame", nil, self)
         self.ItemLevelFrame:SetScale(max(0.75, h<32 and h/32 or 1))
         self.ItemLevelFrame:SetFrameLevel(110)
@@ -110,8 +84,15 @@ local function GetItemLevelFrame(self, category)
         self.ItemLevelFrame.levelString:SetTextColor(1, 0.82, 0)
         LibEvent:trigger("ITEMLEVEL_FRAME_CREATED", self.ItemLevelFrame, self)
     end
-    if ns and ns.StyleLevel then ns.StyleLevel(self.ItemLevelFrame.levelString, self.ItemLevelFrame) end
-    if (QFXGearBriefDB and QFXGearBriefDB.EnableItemLevel) then
+    local styleLocation = category or self.ItemLevelCategory or "Other"
+    if ns and ns.StyleLevel then
+        ns.StyleLevel(self.ItemLevelFrame.levelString, self.ItemLevelFrame, nil, nil, nil, styleLocation)
+    end
+    if ns and ns.StyleSlot then ns.StyleSlot(self.ItemLevelFrame.slotString, self.ItemLevelFrame, styleLocation) end
+    local level, slot = iconVisibility(category)
+    if level then self.ItemLevelFrame.levelString:Show() else self.ItemLevelFrame.levelString:Hide() end
+    if slot then self.ItemLevelFrame.slotString:Show() else self.ItemLevelFrame.slotString:Hide() end
+    if level or slot then
         self.ItemLevelFrame:Show()
         LibEvent:trigger("ITEMLEVEL_FRAME_SHOWN", self.ItemLevelFrame, self, category or "")
     else
@@ -140,7 +121,7 @@ end
 --設置部位文字
 local function SetItemSlotString(self, class, equipSlot, link)
     local slotText = ""
-    if (QFXGearBriefDB and QFXGearBriefDB.ShowItemSlotString) then
+    if self:IsShown() then
         if (equipSlot and string.find(equipSlot, "INVTYPE_") and (not link or SafeIsEquippableItem(link))) then
             slotText = _G[equipSlot] or ""
         elseif (class == ARMOR and (not link or SafeIsEquippableItem(link))) then
@@ -325,7 +306,8 @@ hooksecurefunc("SetItemButtonQuality", function(self, quality, itemIDOrLink)
     if issecretvalue and issecretvalue(itemIDOrLink) then itemIDOrLink = nil end
     if ns and ns.RouteGearButton and ns.RouteGearButton(self, itemIDOrLink, quality) then return end
     if self.ItemLevelCategory or self.isBag or (self.ItemLevelFrame and not itemLevelButtons[self]) then return end
-    if QFXGearBriefDB and (not QFXGearBriefDB.EnableItemLevel or not QFXGearBriefDB.EnableItemLevelOther) then
+    local level, slot = iconVisibility("Other")
+    if QFXGearBriefDB and not (level or slot) then
         deferredOther[self] = itemIDOrLink
         if self.ItemLevelFrame then
             SetItemLevel(self, nil)
@@ -336,8 +318,12 @@ hooksecurefunc("SetItemButtonQuality", function(self, quality, itemIDOrLink)
     PaintOther(self, itemIDOrLink)
 end)
 
--- ALT
-if (EquipmentFlyout_DisplayButton) then
+-- ALT: Blizzard_EquipmentManager may load on demand. Install immediately when
+-- its globals are already present, and again when that module finishes loading.
+local altEquipmentHooked
+local function HookAltEquipment()
+    if altEquipmentHooked or type(EquipmentFlyout_DisplayButton) ~= "function" then return end
+    altEquipmentHooked = true
     local EquipmentManager_GetLocationData = EquipmentManager_GetLocationData
     local UnpackLocation = EquipmentManager_UnpackLocation or (C_EquipmentSet and C_EquipmentSet.UnpackLocation)
     local ItemLocation = ItemLocation
@@ -418,6 +404,10 @@ if (EquipmentFlyout_DisplayButton) then
         end
     end)
 end
+HookAltEquipment()
+LibEvent:attachEvent("ADDON_LOADED", function(_, name)
+    if name == "Blizzard_EquipmentManager" then HookAltEquipment() end
+end)
 
 -- GuildNews
 local guildNewsHooked
@@ -465,148 +455,27 @@ LibEvent:attachEvent("ADDON_LOADED", function(_, name)
 end)
 
 -------------------
---   PaperDoll   --
--------------------
-
-local CharacterPaperDollButtons = {
-    CharacterHeadSlot, CharacterNeckSlot, CharacterShoulderSlot, CharacterBackSlot, CharacterChestSlot, CharacterWristSlot,
-    CharacterHandsSlot, CharacterWaistSlot, CharacterLegsSlot, CharacterFeetSlot, CharacterFinger0Slot, CharacterFinger1Slot,
-    CharacterTrinket0Slot, CharacterTrinket1Slot, CharacterMainHandSlot, CharacterSecondaryHandSlot
-}
-
-local function SetFrameTextAnchor(fontString, parent, anchorPoint)
-    anchorPoint = anchorPoint or "BOTTOM"
-    local x, y = 0, 0
-    if (string.find(anchorPoint, "LEFT")) then
-        x = 2
-    elseif (string.find(anchorPoint, "RIGHT")) then
-        x = -2
-    end
-    if (string.find(anchorPoint, "TOP")) then
-        y = -2
-    elseif (string.find(anchorPoint, "BOTTOM")) then
-        y = 2
-    end
-    fontString:ClearAllPoints()
-    fontString:SetWidth(0)
-    fontString:SetPoint(anchorPoint, parent, anchorPoint, x, y)
-end
-
-local function GetDurabilityFrame(button)
-    if (not button) then return end
-    if (not button.QFXGearBriefDurabilityFrame) then
-        local fontAdjust = GetLocale():sub(1,2) == "zh" and 0 or -2
-        local anchor = button.IconBorder or button
-        local w, h = SafeGetSize(button, 32, 32)
-        local ww, hh = SafeGetSize(anchor, w, h)
-        if (ww <= 0 or hh <= 0) then
-            anchor = button.Icon or button.icon or button
-            w, h = SafeGetSize(anchor, w, h)
-        else
-            w, h = min(w, ww), min(h, hh)
-        end
-        if (w <= 0) then w = 32 end
-        if (h <= 0) then h = 32 end
-        button.QFXGearBriefDurabilityFrame = CreateFrame("Frame", nil, button)
-        button.QFXGearBriefDurabilityFrame:SetScale(max(0.75, h<32 and h/32 or 1))
-        button.QFXGearBriefDurabilityFrame:SetFrameLevel(111)
-        button.QFXGearBriefDurabilityFrame:SetSize(w, h)
-        button.QFXGearBriefDurabilityFrame:SetPoint("CENTER", anchor, "CENTER", 0, 0)
-        button.QFXGearBriefDurabilityFrame.text = button.QFXGearBriefDurabilityFrame:CreateFontString(nil, "OVERLAY")
-        button.QFXGearBriefDurabilityFrame.text:SetFont(STANDARD_TEXT_FONT, 11+fontAdjust, "OUTLINE")
-        button.QFXGearBriefDurabilityFrame.text:SetHeight(0)
-    end
-    return button.QFXGearBriefDurabilityFrame
-end
-
-local function ClearPaperDollDurability(button)
-    local frame = button and button.QFXGearBriefDurabilityFrame
-    if (frame and frame.text) then
-        frame.text:SetText("")
-    end
-end
-
-local function SetDurabilityTextColor(fontString, percentage)
-    if (percentage > 66) then
-        fontString:SetTextColor(0, 1, 0)
-    elseif (percentage > 33) then
-        fontString:SetTextColor(1, 1, 0)
-    else
-        fontString:SetTextColor(1, 0, 0)
-    end
-end
-
---裝備耐久度（位置可調，EUI 的耐久度位置不可調）
-local function SetPaperDollDurability(button)
-    if (not button) then return end
-    if (QFXGearBriefDB and QFXGearBriefDB.ShowGearDurability == false) then
-        ClearPaperDollDurability(button)
-        return
-    end
-    if (not GetInventoryItemDurability) then return end
-    local frame = GetDurabilityFrame(button)
-    if (not frame or not frame.text) then return end
-
-    local current, maxDurability = GetInventoryItemDurability(button:GetID())
-    if (not current or not maxDurability or maxDurability <= 0) then
-        frame.text:SetText("")
-        return
-    end
-
-    local percentage = (current / maxDurability) * 100
-    SetFrameTextAnchor(frame.text, frame, QFXGearBriefDB and QFXGearBriefDB.GearDurabilityAnchorPoint or "BOTTOM")
-    SetDurabilityTextColor(frame.text, percentage)
-    frame.text:SetFormattedText("%.0f%%", percentage)
-end
-
-local function CharacterPaperDollDurabilityUpdate()
-    for _, button in ipairs(CharacterPaperDollButtons) do
-        SetPaperDollDurability(button)
-    end
-end
-PaperDollFrame:HookScript("OnShow", function(self)
-    CharacterPaperDollDurabilityUpdate()
-end)
-LibEvent:attachEvent("PLAYER_EQUIPMENT_CHANGED", function(self)
-    if (CharacterFrame:IsShown()) then
-        CharacterPaperDollDurabilityUpdate()
-    end
-end)
-LibEvent:attachEvent("UPDATE_INVENTORY_DURABILITY", function(self)
-    if (CharacterFrame:IsShown()) then
-        CharacterPaperDollDurabilityUpdate()
-    end
-end)
-LibEvent:attachTrigger("GEAR_DURABILITY_DISPLAY_CHANGED", function(self)
-    if (CharacterFrame:IsShown()) then
-        CharacterPaperDollDurabilityUpdate()
-    end
-end)
-LibEvent:attachTrigger("ANCHOR_POINT_CHANGED", function(self, anchorkey)
-    if (anchorkey == "GearDurabilityAnchorPoint" and CharacterFrame:IsShown()) then
-        CharacterPaperDollDurabilityUpdate()
-    end
-end)
-
--------------------
 --   ItemLevel   --
 -------------------
 
 local displayDirty
 local function RefreshItemLevelDisplay(_, changed)
-    if changed and changed ~= "EnableItemLevel" and changed ~= "EnableItemLevelOther"
+    local scoped = ns.DisplayStyles.Scope(changed)
+    if scoped and scoped ~= "Other" and scoped ~= "AltEquipment" then return end
+    local styleChanged = ns.DisplayStyles.IsItemLevelSetting(changed)
+    if changed and not styleChanged and changed ~= "EnableItemLevel" and changed ~= "EnableItemLevelOther"
         and changed ~= "EnableItemLevelAltEquipment" and changed ~= "ItemLevelFontSize"
         and changed ~= "ItemLevelAnchorPoint" and changed ~= "ShowColoredItemLevelString"
-        and changed ~= "ShowItemSlotString" then return end
+        and changed ~= "EnableSlotText" and changed ~= "EnableSlotTextOther"
+        and changed ~= "EnableSlotTextAltEquipment" then return end
     if InCombatLockdown() then displayDirty = true; return end
     displayDirty = nil
-    local scoped = changed == "EnableItemLevelOther" or changed == "EnableItemLevelAltEquipment"
     for button in pairs(itemLevelButtons) do
         if not (button.IsForbidden and button:IsForbidden()) then
             local category = button.ItemLevelCategory
-            local key = category == "AltEquipment" and "EnableItemLevelAltEquipment" or "EnableItemLevelOther"
-            if not scoped or changed == key then
-                if not QFXGearBriefDB.EnableItemLevel or QFXGearBriefDB[key] == false then
+            if not scoped or scoped == (category or "Other") then
+                local level, slot = iconVisibility(category)
+                if not (level or slot) then
                     button.ItemLevelFrame:Hide()
                 elseif button.PendingItemLevelLink then
                     GetItemLevelFrame(button, category)
@@ -616,7 +485,8 @@ local function RefreshItemLevelDisplay(_, changed)
             end
         end
     end
-    if QFXGearBriefDB.EnableItemLevel and QFXGearBriefDB.EnableItemLevelOther then
+    local level, slot = iconVisibility("Other")
+    if level or slot then
         for button, link in pairs(deferredOther) do
             deferredOther[button] = nil
             if not (button.IsForbidden and button:IsForbidden()) and not button.ItemLevelCategory then
@@ -629,10 +499,3 @@ LibEvent:attachTrigger("ITEMLEVEL_DISPLAY_CHANGED", RefreshItemLevelDisplay)
 LibEvent:attachEvent("PLAYER_REGEN_ENABLED", function()
     if displayDirty then RefreshItemLevelDisplay() end
 end)
-
--- 位置設置
-LibEvent:attachTrigger("ITEMLEVEL_FRAME_SHOWN", function(self, frame, parent, category)
-    local key = category == "AltEquipment" and "EnableItemLevelAltEquipment" or "EnableItemLevel"
-    if QFXGearBriefDB and not QFXGearBriefDB[key] then frame:Hide() end
-end)
-

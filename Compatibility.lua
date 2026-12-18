@@ -7,6 +7,19 @@
 
 local addon, ns = ...
 
+local function CopyValue(value, seen)
+    if type(value) ~= "table" then return value end
+    seen = seen or {}
+    local copy = seen[value]
+    if copy then return copy end
+    copy = {}
+    seen[value] = copy
+    for key, child in pairs(value) do
+        copy[CopyValue(key, seen)] = CopyValue(child, seen)
+    end
+    return copy
+end
+
 local function CopyMissing(targetName, legacyName)
     local legacy = rawget(_G, legacyName)
     if type(legacy) ~= "table" then return end
@@ -16,7 +29,7 @@ local function CopyMissing(targetName, legacyName)
         _G[targetName] = target
     end
     for key, value in pairs(legacy) do
-        if target[key] == nil then target[key] = value end
+        if target[key] == nil then target[key] = CopyValue(value) end
     end
 end
 

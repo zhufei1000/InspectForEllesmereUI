@@ -61,6 +61,7 @@ local function GetAnchorOptions()
     end
     return AnchorOptions
 end
+ns.GetAnchorOptions = GetAnchorOptions
 
 local definition
 
@@ -79,10 +80,13 @@ function ns.GetSettingsDefinition(context)
         s:Check(label or key, function() return Get(key) end,
             function(on) Set(key, on) end, tip, options)
     end
-    local function dropdown(s, key, choices, tip, options)
-        s:Dropdown(L[key] or key, function() return Get(key) end,
+    local function settingDropdown(s, label, key, choices, tip, options)
+        s:Dropdown(label, function() return Get(key) end,
             function(value) Set(key, value) end, choices, nil, nil,
             options and {getEnabled = options.getEnabled, note = tip} or nil)
+    end
+    local function dropdown(s, key, choices, tip, options)
+        settingDropdown(s, L[key] or key, key, choices, tip, options)
     end
     local function requires(key, extra)
         return {getEnabled = function() return Get(key) == true and (not extra or extra()) end}
@@ -95,6 +99,33 @@ function ns.GetSettingsDefinition(context)
     for size = 8, 20 do sizes[#sizes+1] = {value = size, text = tostring(size)} end
     local anchors = {{value = "DEFAULT", text = Text("Use default", "跟随通用", "跟隨通用")}}
     for _, entry in ipairs(GetAnchorOptions()) do anchors[#anchors+1] = entry end
+    local sizeOverrides = {{value = "DEFAULT", text = L.FollowDefault}}
+    for _, entry in ipairs(sizes) do sizeOverrides[#sizeOverrides+1] = entry end
+    local progressAnchors = {{value = "AUTO", text = L.AutoPosition}}
+    for _, entry in ipairs(GetAnchorOptions()) do progressAnchors[#progressAnchors+1] = entry end
+    local progressSizes = {{value = "DEFAULT", text = L.FollowLevelFontSize}}
+    for _, entry in ipairs(sizes) do progressSizes[#progressSizes+1] = entry end
+
+    local function styleLabel(locationKey, font)
+        local name = locationLabels["EnableItemLevel" .. locationKey] or L["EnableItemLevel" .. locationKey]
+            or L[locationKey] or locationKey
+        local pattern = font and L.StyleFontSizeFormat or L.StyleAnchorFormat
+        return (pattern or (font and "%s font size" or "%s position")):format(name)
+    end
+    local function styleControls(s, location, enabled)
+        settingDropdown(s, styleLabel(location, false),
+            ns.DisplayStyles.SettingKey("ItemLevel", "anchor", location), anchors, nil, enabled)
+        settingDropdown(s, styleLabel(location, true),
+            ns.DisplayStyles.SettingKey("ItemLevel", "size", location), sizeOverrides, nil, enabled)
+    end
+    local function slotStyleControls(s, location, enabled)
+        local name = locationLabels["EnableItemLevel" .. location] or L["EnableItemLevel" .. location]
+            or L["EnableSlotText" .. location] or location
+        settingDropdown(s, (L.StyleAnchorFormat or "%s position"):format(name),
+            ns.DisplayStyles.SettingKey("SlotText", "anchor", location), anchors, nil, enabled)
+        settingDropdown(s, (L.StyleFontSizeFormat or "%s font size"):format(name),
+            ns.DisplayStyles.SettingKey("SlotText", "size", location), sizeOverrides, nil, enabled)
+    end
 
     local tabs = {}
     local function tab(key, title, master, build)
@@ -111,18 +142,26 @@ function ns.GetSettingsDefinition(context)
         local s = section(page, "Default icon style", "图标通用样式", "圖示通用樣式")
         dropdown(s, "ItemLevelAnchorPoint", GetAnchorOptions(), nil, level)
         dropdown(s, "ItemLevelFontSize", sizes, nil, level)
-        check(s, "ShowColoredItemLevelString", L.ItemLevelTrackColorTip, level)
-        check(s, "ShowItemSlotString", L.SlotTip, level)
+        s:Dropdown(L.ShowColoredItemLevelString or "ShowColoredItemLevelString", function()
+            return Get("ShowColoredItemLevelString") and "QUALITY" or "TRACK"
+        end, function(value) Set("ShowColoredItemLevelString", value == "QUALITY") end,
+            {{value="QUALITY", text=L.ColorByQuality}, {value="TRACK", text=L.ColorByTrack}},
+            nil, nil, {getEnabled=level.getEnabled, note=L.ItemLevelTrackColorTip})
         page:AddSection(s)
 
         s = section(page, "Character and inspect icons", "角色与观察装备栏", "角色與觀察裝備欄")
         check(s, "EnableItemLevelPaperDoll", nil, level)
         check(s, "PaperDollItemLevelOutsideString", L.PaperDollOutsideTip,
             requires("EnableItemLevel", function() return Get("EnableItemLevelPaperDoll") end))
-        dropdown(s, "PaperDollLevelPoint", anchors, nil, requires("EnableItemLevel", function()
-            return Get("EnableItemLevelPaperDoll") and not Get("PaperDollItemLevelOutsideString")
-        end))
         check(s, "EnableItemLevelInspect", L.InspectLevelTip, level)
+        page:AddSection(s)
+
+        s = section(page, "Character and inspect text styles", "角色与观察文字样式", "角色與觀察文字樣式")
+        local paperEnabled = requires("EnableItemLevel", function() return Get("EnableItemLevelPaperDoll") end)
+        local inspectEnabled = requires("EnableItemLevel", function() return Get("EnableItemLevelInspect") end)
+        dropdown(s, "PaperDollLevelPoint", anchors, L.LevelStyleTip, paperEnabled)
+        dropdown(s, "PaperDollLevelFontSize", sizeOverrides, L.LevelStyleTip, paperEnabled)
+        styleControls(s, "Inspect", inspectEnabled)
         page:AddSection(s)
 
         s = section(page, "Gear lists", "装备清单", "裝備清單")
@@ -136,6 +175,14 @@ function ns.GetSettingsDefinition(context)
         end
         page:AddSection(s)
 
+        s = section(page, "Bag and bank text styles", "背包与银行文字样式", "背包與銀行文字樣式")
+        for _, location in ipairs({"Bag", "Bank", "GuildBank"}) do
+            styleControls(s, location, requires("EnableItemLevel", function()
+                return Get("EnableItemLevel" .. location)
+            end))
+        end
+        page:AddSection(s)
+
         s = section(page, "Other windows and links", "其他窗口与物品链接", "其他視窗與物品連結")
         for _, key in ipairs({"EnableItemLevelMerchant", "EnableItemLevelTrade", "EnableItemLevelLoot",
             "EnableItemLevelAuction", "EnableItemLevelAltEquipment", "EnableItemLevelOther",
@@ -145,15 +192,73 @@ function ns.GetSettingsDefinition(context)
         end
         page:AddSection(s)
 
+        s = section(page, "Other window text styles", "其他窗口文字样式", "其他視窗文字樣式")
+        for _, location in ipairs({"Merchant", "Trade", "Loot", "Auction", "AltEquipment", "Other"}) do
+            styleControls(s, location, requires("EnableItemLevel", function()
+                return Get("EnableItemLevel" .. location)
+            end))
+        end
+        page:AddSection(s)
+
         s = section(page, "Player tooltips", "玩家鼠标提示", "玩家滑鼠提示")
         check(s, "EnableMouseItemLevel", L.MouseRefreshTip, level)
         check(s, "EnableMouseSpecialization", L.MouseRefreshTip, mouse)
         check(s, "EnableMouseWeaponLevel", L.MouseRefreshTip, mouse)
         page:AddSection(s)
     end)
+    tab("slots", L.SlotTab or "Slot names", "EnableSlotText", function(page)
+        local options = requires("EnableSlotText")
+        local function location(s, kind)
+            local key = "EnableSlotText" .. kind
+            local levelKey = "EnableItemLevel" .. kind
+            s:Check(locationLabels[levelKey] or L[levelKey] or key, function() return Get(key) end,
+                function(on) Set(key, on) end, nil, options)
+        end
+        local s = section(page, "Default slot text style", "部位文字通用样式", "部位文字通用樣式")
+        dropdown(s, "SlotTextAnchorPoint", GetAnchorOptions(), L.SlotStyleTip, options)
+        dropdown(s, "SlotTextFontSize", sizes, L.SlotStyleTip, options)
+        dropdown(s, "SlotTextOutline", {
+            {value = "NONE", text = L.OutlineNone or "None"},
+            {value = "THIN", text = L.OutlineThin or "Thin outline"},
+            {value = "THICK", text = L.OutlineThick or "Thick outline"},
+        }, L.SlotTextOutlineTip, options)
+        if s.Color then
+            local function channel(value)
+                return math.floor(math.max(0, math.min(1, value)) * 255 + 0.5)
+            end
+            s:Color(L.SlotTextColor or "SlotTextColor", ns.DisplayStyles.SlotColor, function(r,g,b)
+                Set("SlotTextColor", string.format("%02x%02x%02x", channel(r), channel(g), channel(b)))
+            end, options)
+        end
+        page:AddSection(s)
+        s = section(page, "Bags and banks", "背包与银行", "背包與銀行")
+        for _, kind in ipairs({"Bag", "Bank", "GuildBank"}) do location(s, kind) end
+        page:AddSection(s)
+        s = section(page, "Other windows", "其他窗口", "其他視窗")
+        for _, kind in ipairs({"Merchant", "Trade", "Loot", "Auction", "AltEquipment", "Other"}) do
+            location(s, kind)
+        end
+        page:AddSection(s)
+        s = section(page, "Bag and bank slot text styles", "背包与银行部位文字样式", "背包與銀行部位文字樣式")
+        for _, kind in ipairs({"Bag", "Bank", "GuildBank"}) do
+            slotStyleControls(s, kind, requires("EnableSlotText", function()
+                return Get("EnableSlotText" .. kind)
+            end))
+        end
+        page:AddSection(s)
+        s = section(page, "Other window slot text styles", "其他窗口部位文字样式", "其他視窗部位文字樣式")
+        for _, kind in ipairs({"Merchant", "Trade", "Loot", "Auction", "AltEquipment", "Other"}) do
+            slotStyleControls(s, kind, requires("EnableSlotText", function()
+                return Get("EnableSlotText" .. kind)
+            end))
+        end
+        page:AddSection(s)
+    end)
     tab("durability", Text("Durability", "耐久", "耐久"), "ShowGearDurability", function(page)
         local s = section(page, "Character gear", "角色装备栏", "角色裝備欄")
-        dropdown(s, "GearDurabilityAnchorPoint", GetAnchorOptions(), L.GearDurabilityTip, requires("ShowGearDurability"))
+        local durability = requires("ShowGearDurability")
+        dropdown(s, "GearDurabilityAnchorPoint", GetAnchorOptions(), L.GearDurabilityTip, durability)
+        dropdown(s, "GearDurabilityFontSize", sizes, L.DurabilityStyleTip, durability)
         page:AddSection(s)
     end)
     local function detail(key, title, master, paperKey, tip, ownKey, targetKey)
@@ -168,8 +273,20 @@ function ns.GetSettingsDefinition(context)
             page:AddSection(s)
         end)
     end
-    detail("progress", Text("Upgrade progress", "升级进度", "升級進度"), "EnableUpgradeProgress",
-        "PaperDollOutsideTrack", L.PaperDollTrackModeTip, "ShowUpgradeInfo", "InspectListTrack")
+    tab("progress", Text("Upgrade progress", "升级进度", "升級進度"), "EnableUpgradeProgress", function(page)
+        local child = requires("EnableUpgradeProgress")
+        local s = section(page, "Character gear", "角色装备栏", "角色裝備欄")
+        check(s, "PaperDollOutsideTrack", L.PaperDollTrackModeTip, child)
+        page:AddSection(s)
+        s = section(page, "Character progress text style", "角色进度文字样式", "角色進度文字樣式")
+        dropdown(s, "ProgressAnchorPoint", progressAnchors, L.ProgressStyleTip, child)
+        dropdown(s, "ProgressFontSize", progressSizes, L.ProgressStyleTip, child)
+        page:AddSection(s)
+        s = section(page, "Gear lists", "装备清单", "裝備清單")
+        check(s, "ShowUpgradeInfo", L.ListHint, child)
+        check(s, "InspectListTrack", L.ListHint, child)
+        page:AddSection(s)
+    end)
     detail("enchants", Text("Enchants", "附魔", "附魔"), "EnableEnchants",
         "PaperDollEnchant", L.PaperDollEnchantTip, "CharacterListEnchants", "InspectListEnchants")
     detail("gems", Text("Gems", "宝石", "寶石"), "EnableGems",

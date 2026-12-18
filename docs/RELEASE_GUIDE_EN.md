@@ -21,9 +21,9 @@ Working release reference for the **QFX GearBrief** brand migration, version **v
 | Required external addons | None |
 | Optional integrations | EllesmereUI styling and bags, Baganator bag overlay, QFX Addon Manager |
 | TOC interfaces | `120100`, `120007`, `120105`, `120107` |
-| Source | https://github.com/zhufei1000/InspectForEllesmereUI |
-| Issues | https://github.com/zhufei1000/InspectForEllesmereUI/issues |
-| Downloads | https://github.com/zhufei1000/InspectForEllesmereUI/releases |
+| Source | https://github.com/zhufei1000/QFXGearBrief |
+| Issues | https://github.com/zhufei1000/QFXGearBrief/issues |
+| Downloads | https://github.com/zhufei1000/QFXGearBrief/releases |
 
 The GitHub repository name stays unchanged for link stability. Game-version entries on CurseForge should match Retail versions you have tested; do not add PTR or future versions preemptively, and keep Classic/Forever material out of the screenshots and gallery.
 

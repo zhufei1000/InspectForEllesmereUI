@@ -69,7 +69,7 @@ local function ReadEnchant(row, unit, link)
     if (not id or id == 0) then return end
     if (row.enchantLink == link and row.enchantUnit == unit and row.enchantName) then return row.enchantName end
     local text
-    if (ns.Skin.IsEnabled() and EllesmereUI and type(EllesmereUI.GetEnchantText) == "function") then
+    if (not InCombatLockdown() and ns.Skin.IsEnabled() and EllesmereUI and type(EllesmereUI.GetEnchantText) == "function") then
         text = EllesmereUI.GetEnchantText(row.index, unit)
     end
     if (issecretvalue and issecretvalue(text)) then text = nil end
@@ -78,8 +78,11 @@ local function ReadEnchant(row, unit, link)
         data = C_TooltipInfo and C_TooltipInfo.GetInventoryItem and C_TooltipInfo.GetInventoryItem(unit, row.index)
         data = ns.Readable(data)
         if type(data) ~= "table" or (issecrettable and issecrettable(data)) then data = nil end
-        if (data and TooltipUtil and TooltipUtil.SurfaceArgs) then TooltipUtil.SurfaceArgs(data) end
-        for _, line in ipairs(data and data.lines or {}) do
+        if (data and not InCombatLockdown() and TooltipUtil and TooltipUtil.SurfaceArgs) then TooltipUtil.SurfaceArgs(data) end
+        local lines = data and ns.Readable(data.lines)
+        if lines and canaccesstable and not canaccesstable(lines) then lines = nil end
+        for _, line in ipairs(lines or {}) do
+            if not ns.Readable(line) or (canaccesstable and not canaccesstable(line)) then break end
             local raw = line.leftText
             if (not (issecretvalue and (issecretvalue(raw) or issecretvalue(line.type))) and type(raw) == "string") then
                 raw = raw:gsub("|cn.-:(.-)|r", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
@@ -98,16 +101,30 @@ local function ReadEnchant(row, unit, link)
         row.enchantLink, row.enchantUnit, row.enchantName = link, unit, text
         return text
     end
-    return L.EnchantedEquipment or "Enchanted", true, data and data.dataInstanceID
+    return L.EnchantedEquipment or "Enchanted", true, data and ns.Readable(data.dataInstanceID)
 end
 
 function ns.GetInspectEnchantText(row, unit)
-    if not row or InCombatLockdown() then return end
+    if not row or (unit ~= "player" and InCombatLockdown()) then return end
     local link = ns.Readable(row.link)
     if type(link) == "string" then return ReadEnchant(row, unit, link) end
 end
 
-local function ShowEnchant(row, anchor, text, link, slotData)
+local function enchantRanking(gearSlots, slot)
+    local data = gearSlots and gearSlots[slot]
+    if not data then return end
+    local list = data.enchantList
+    local best = data.enchant or (list and list[1])
+    -- Ring rankings may be duplicated while only one slot has a verified effect ID.
+    if best and not best.enchantID and (slot == 11 or slot == 12) then
+        local other = gearSlots[slot == 11 and 12 or 11]
+        local verified = other and other.enchant
+        if verified and verified.itemID and verified.itemID == best.itemID then best = verified end
+    end
+    return best, list
+end
+
+local function ShowEnchant(row, anchor, text, link, recommendation, list)
     local recommendations = ns.Recommendations
     local display = row.enchantFrame
     if (not display) then
@@ -129,8 +146,7 @@ local function ShowEnchant(row, anchor, text, link, slotData)
     display.itemLink = link
     display.currentEnchantText = text
     display.currentEnchantID = recommendations and recommendations.C.EnchantID(link)
-    display.enchant = slotData and slotData.enchant
-    display.enchantList = slotData and slotData.enchantList
+    display.enchant, display.enchantList = recommendation, list
     display.enchantState = recommendations and recommendations:EnchantState(display.enchant, display.currentEnchantID) or "unknown"
     if (recommendations) then
         display.tex:SetVertexColor(recommendations:EnchantColor(display.enchantState))
@@ -152,9 +168,13 @@ local function CreateIcon(frame, index)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if (self.itemLink) then
             GameTooltip:SetHyperlink(self.itemLink)
+        elseif self.title == L.NoGemSocketed and ns.Recommendations then
+            GameTooltip:AddLine(ns.Recommendations.L.gems)
+            GameTooltip:AddLine(self.title, 1, 0.3, 0.3)
         else
             GameTooltip:SetText(self.title or EMPTY)
         end
+        if ns.Recommendations then ns.Recommendations:AddGemRankings(frame.recommendationData, self.gemID, self.itemLink and self.title) end
         GameTooltip:Show()
     end)
     icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -183,7 +203,7 @@ local function HideIcons(frame)
     local index = 1
     while (frame["xicon" .. index]) do
         local icon = frame["xicon" .. index]
-        icon.itemLink, icon.title = nil, nil
+        icon.itemLink, icon.title, icon.gemID = nil, nil, nil
         icon:Hide()
         index = index + 1
     end
@@ -201,7 +221,7 @@ end
 
 local noGems = {}
 local function RefreshGems(frame, settled, readLiveLinks)
-    if (InCombatLockdown()) then return false end
+    if frame.unit ~= "player" and InCombatLockdown() then return false end
     HideIcons(frame)
     local db = QFXGearBriefDB
     if not db then return false end
@@ -247,6 +267,7 @@ local function RefreshGems(frame, settled, readLiveLinks)
                         pending = true
                         RequestGemItem(frame, gemID)
                     end
+                    icon.gemID = gemID
                     icon.itemLink = gem.link or (gemID and ("item:" .. gemID))
                     icon.title = gem.name
                     icon.texture:SetTexture(texture or 134400)
@@ -254,7 +275,7 @@ local function RefreshGems(frame, settled, readLiveLinks)
                 else
                     --暫時沒有寶石連結不能直接斷言空槽；短時間重讀後再顯示空槽提示。
                     pending = pending or not settled
-                    icon.title = settled and gem.name or (L.LoadingGemInfo or "Loading gem information…")
+                    icon.title = settled and L.NoGemSocketed or (L.LoadingGemInfo or "Loading gem information…")
                     icon.texture:SetTexture(socketArt(gem.socket).texture)
                     icon.texture:SetTexCoord(0, 1, 0, 1)
                     RequestGemItem(frame, equipmentID)
@@ -268,9 +289,9 @@ local function RefreshGems(frame, settled, readLiveLinks)
             if enchants then enchant, enchantLoading, tooltipID = ReadEnchant(row, frame.unit, link) end
             local iconWidth = count > 0 and (4 + count * 16 + (count - 1) * 2) or 0
             local gearSlots = enchants and frame.recommendationData and frame.recommendationData.gearSlots
-            local slotData = gearSlots and gearSlots[row.index]
-            if enchants and (enchant or (slotData and slotData.enchant)) then
-                iconWidth = iconWidth + ShowEnchant(row, anchor, enchant, link, slotData)
+            local recommendation, list = enchantRanking(gearSlots, row.index)
+            if enchants and (enchant or recommendation) then
+                iconWidth = iconWidth + ShowEnchant(row, anchor, enchant, link, recommendation, list)
             end
             width = math.max(width, row.width + iconWidth + 36)
             pending = pending or enchantLoading

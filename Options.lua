@@ -15,7 +15,7 @@ local DefaultDB = {
     version = VERSION,                    --配置的版本號
     EnableItemLevel  = true,              --物品等級
       ShowColoredItemLevelString = false, --裝等文字隨物品品質
-      ShowItemSlotString = true,          --物品部位文字
+    EnableSlotText = true,
         EnableItemLevelAltEquipment = true,
         EnableItemLevelGuildNews = true,
         EnableItemLevelOther = true,
@@ -44,6 +44,26 @@ ns.LevelLocations = {
 for _, location in ipairs(ns.LevelLocations) do
     DefaultDB["EnableItemLevel" .. location] = location ~= "Chat"
 end
+local slotLocations = ns.DisplayStyles.SlotLocations
+for _, kind in ipairs(slotLocations) do DefaultDB["EnableSlotText" .. kind] = true end
+
+-- Preserve the previous visible categories without coupling future changes to item levels.
+local function seedSlotText(db)
+    local other = db.ShowItemSlotString ~= false
+    local bag = db.ShowBagSlotString
+    if bag == nil then bag = other end
+    local any = bag or other
+    if db.EnableSlotText == nil then db.EnableSlotText = any and db.EnableItemLevel ~= false end
+    for _, kind in ipairs(slotLocations) do
+        local key = "EnableSlotText" .. kind
+        if db[key] == nil then
+            local selected = other
+            if kind == "Bag" then selected = bag end
+            db[key] = (not any or selected) and db["EnableItemLevel" .. kind] ~= false
+        end
+    end
+end
+
 DefaultDB.ItemLevelAnchorPoint = "TOP"
 DefaultDB.ItemLevelFontSize = 12
 DefaultDB.EnableMouseItemLevel = false
@@ -56,6 +76,9 @@ DefaultDB.PaperDollEnchant = true
 DefaultDB.PaperDollSockets = true
 DefaultDB.InspectNameFont = "default"
 DefaultDB.InspectItemFont = "default"
+for key, value in pairs(ns.DisplayStyles and ns.DisplayStyles.Defaults or {}) do
+    DefaultDB[key] = value
+end
 
 -- Seed each new location only once. Keep old preferences available for rollback.
 local splitSettings = {
@@ -88,7 +111,6 @@ local settingEvents = {
     ItemLevelAnchorPoint = "ITEMLEVEL_DISPLAY_CHANGED",
     ItemLevelFontSize = "ITEMLEVEL_DISPLAY_CHANGED",
     ShowColoredItemLevelString = "ITEMLEVEL_DISPLAY_CHANGED",
-    ShowItemSlotString = "ITEMLEVEL_DISPLAY_CHANGED",
     ShowGearDurability = "GEAR_DURABILITY_DISPLAY_CHANGED",
     ShowPluginGreenState = "INSPECT_GREEN_STATE_CHANGED",
 }
@@ -97,15 +119,19 @@ for key in pairs(splitSettings) do settingEvents[key] = "SIDEBAR_DISPLAY_CHANGED
 local featureMasters = {EnableUpgradeProgress = true, EnableEnchants = true, EnableGems = true}
 
 function ns.GetSetting(key)
-    if ns.MigrateLegacyDatabases then ns.MigrateLegacyDatabases() end
+    -- Migration already runs on ADDON_LOADED / VARIABLES_LOADED and before the
+    -- first write. Do not rescan both legacy tables on every control refresh.
+    if type(QFXGearBriefDB) ~= "table" and ns.MigrateLegacyDatabases then ns.MigrateLegacyDatabases() end
     local db = QFXGearBriefDB
     if db and db[key] ~= nil then return db[key] end
     return DefaultDB[key]
 end
 
 function ns.SetSetting(key, value)
-    if ns.MigrateLegacyDatabases then ns.MigrateLegacyDatabases() end
-    if type(QFXGearBriefDB) ~= "table" then QFXGearBriefDB = {} end
+    if type(QFXGearBriefDB) ~= "table" then
+        if ns.MigrateLegacyDatabases then ns.MigrateLegacyDatabases() end
+        if type(QFXGearBriefDB) ~= "table" then QFXGearBriefDB = {} end
+    end
     if QFXGearBriefDB[key] == value then return end
     QFXGearBriefDB[key] = value
     if ns.RefreshSettings then ns.RefreshSettings() end
@@ -114,7 +140,10 @@ function ns.SetSetting(key, value)
         LibEvent:trigger("SIDEBAR_DISPLAY_CHANGED", key)
         return
     end
-    local event = key:match("^EnableItemLevel") and "ITEMLEVEL_DISPLAY_CHANGED" or settingEvents[key]
+    local event = ns.DisplayStyles and ns.DisplayStyles.KeyEvent[key]
+    if not event then
+        event = (key:match("^EnableItemLevel") or key:match("^EnableSlotText")) and "ITEMLEVEL_DISPLAY_CHANGED" or settingEvents[key]
+    end
     if event then LibEvent:trigger(event, key) end
     if key == "GearDurabilityAnchorPoint" then LibEvent:trigger("ANCHOR_POINT_CHANGED", key, value) end
 end
@@ -146,6 +175,7 @@ LibEvent:attachEvent("VARIABLES_LOADED", function()
     for key, previous in pairs(splitSettings) do
         if QFXGearBriefDB[key] == nil then QFXGearBriefDB[key] = QFXGearBriefDB[previous] end
     end
+    seedSlotText(QFXGearBriefDB)
     for k, v in pairs(DefaultDB) do
         if QFXGearBriefDB[k] == nil then QFXGearBriefDB[k] = v end
     end

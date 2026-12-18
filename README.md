@@ -4,20 +4,21 @@
 
 **See your gear. Find your next upgrade.** A World of Warcraft Retail gear assistant for inspecting item level, gems, enchants, upgrades, sets and stats, comparing per-specialization Mythic+ and raid references, and spotting bag upgrades with green arrows. Standalone, with optional EllesmereUI styling and bag overlays.
 
-当前版本 / Current version：`v2.3.62`。正式服接口 / Retail interfaces：`120100`, `120007`, `120105`, `120107`。
+当前版本 / Current version：`v2.3.64`。正式服接口 / Retail interfaces：`120100`, `120007`, `120105`, `120107`。
 
 ## 功能概览 / Features
 
 ### 装等与鼠标提示
 
-- 输入 `/gearbrief` 打开独立设置窗口。“常用”集中管理装等、耐久、升级进度、附魔、宝石、装备清单六个总开关。关闭某项会保留其详细设置。点击“详细设置”或左侧分类选择显示位置。点击作者上方的复制图标，按 Ctrl+C 复制打开配置的命令。
-- “装等”集中设置角色与观察面板、装备清单、背包与银行、其他窗口、聊天和玩家鼠标提示。图标文字支持九个位置、8–20 号字和按品质着色。角色图标内的装等位置可跟随通用设置，也可单独指定。
-- “升级进度”“附魔”“宝石”分别控制角色装备栏、自己的清单与观察对象清单。关闭装等后，角色图标旁仍可显示这些信息。
-- 关闭“物品等级按品质着色”时，图标装等按升级轨道着色。探索者为灰色、冒险者为白色、老兵为绿色、勇士为蓝色、英雄为粉紫色、神话为橙色。可识别的制造纹章也使用对应颜色，其余装备显示白色，无需安装 EUI。
-- “角色装等显示在图标外侧”默认关闭。开启后，第一行从装备图标向外依次显示升级进度、装等和宝石插槽。进度和装等字号相同，左栏显示 `[3/6]311`，右栏显示 `311[3/6]`。两种布局共用“在图标外显示升级进度”，进度始终在图标旁。第二行显示精简附魔。悬停宝石或附魔可查看详情，无法匹配附魔物品时显示原装备和附魔文字。适用部位缺少附魔时显示红色“无附魔”。只有一行时垂直居中，主副手文字整体下移。关闭外侧模式后，装等回到图标内，升级进度和附魔显示在旁边。
+- 输入 `/gearbrief` 打开独立设置窗口。“常用”集中管理装等、装备部位文字、耐久、升级进度、附魔、宝石、装备清单七个总开关。关闭某项会保留其详细设置。点击“详细设置”或左侧分类选择显示位置。点击作者上方的复制图标，按 Ctrl+C 复制打开配置的命令。
+- “装等”集中设置角色与观察面板、装备清单、背包与银行、其他窗口、聊天和玩家鼠标提示。图标装等有通用位置和字号，也可在角色面板、观察面板、背包、银行、公会银行、商人、交易、拾取、拍卖行、ALT 换装和其他窗口分别指定九个锚点之一与 8–20 号字；各窗口的单独设置可选择“跟随通用”。角色面板的装等位置与字号在图标内、外两种布局下都生效。
+- “升级进度”“附魔”“宝石”分别控制角色装备栏、自己的清单与观察对象清单。关闭装等后，角色图标旁仍可显示这些信息。角色装备栏的升级进度文字可单独设置九个锚点（或“自动”保持图标旁布局）与 8–20 号字（或跟随装等字号）；附魔、宝石图标继续保持原固定布局。
+- 角色装备栏的耐久度百分比可单独设置九个位置锚点与 8–20 号字，位置和字号独立生效。
+- “装等着色”下拉菜单可选择“按品质”或“按升级轨道”，角色和观察面板的装备图标与清单装等列共用此设置。按升级轨道时，探索者为灰色、冒险者为白色、老兵为绿色、勇士为蓝色、英雄为粉紫色、神话为橙色。可识别的制造纹章也使用对应颜色，其余装备显示白色，无需安装 EUI。
+- “角色装等显示在图标外侧”默认关闭。开启后，第一行从装备图标向外依次显示升级进度、装等和宝石插槽。默认进度跟随装等字号，左栏显示 `[3/6]311`，右栏显示 `311[3/6]`；进度改为固定锚点时，装等仍保留自己的自动外侧位置或单独指定位置。第二行显示精简附魔，其位置保持不变。悬停宝石或附魔可查看详情，无法匹配附魔物品时显示原装备和附魔文字。适用部位缺少附魔时显示红色“无附魔”。只有一行时垂直居中，主副手文字整体下移。关闭外侧模式后，装等回到图标内，升级进度和附魔显示在旁边。
 - “装备清单”中的“玩家名称字体”和“装备名称字体”分别控制自己和观察对象装备列表的标题、装备名称。可选择客户端可用的内置字体及 LibSharedMedia 注册字体，选择默认字体可恢复当前界面样式。
 - 新增图标默认开启。使用其他装等插件时，可手动关闭重复的位置。背包提升箭头独立工作。拍卖行只增强物品详情图标，搜索列表沿用游戏自带的装等列。
-- “在物品图标上显示部位名称”用于背包、银行、商店和交易等装备图标。部位名与装等上下错开，角色和观察面板的固定槽位不重复标注。
+- 在“常用”中切换“装备部位文字”，在“部位文字”页分别设置背包、银行、公会银行、商人、交易、拾取、拍卖行、ALT 换装和其他窗口。关闭总开关会保留分类选择。部位名可脱离装等单独显示，角色面板不添加标注，观察面板保留原有部位文字。点击“部位文字颜色”色块可为所有图标统一选色，默认为白色；调色板使用 QFX 风格外观，并贴在色块旁弹出（可拖动，确认或取消生效），不再固定在屏幕中央。部位文字描边可选无描边（默认）、细描边或粗描边，所有部位名称共用，装等数字保留自己的描边。部位文字有通用位置与 8–20 号字，每个窗口也可单独选择九个锚点与字号（或跟随通用）。
 - “在角色面板右侧显示装备清单”控制自己的装备清单及其推荐入口。“观察时对比双方装备属性”需要先开启观察对象清单，只在观察其他玩家时显示。“装等”中可分别设置观察图标与目标清单的装等列，系统和其他插件的数字独立显示。
 - 这些设置不需要重载界面。聊天改动对新消息生效，公会新闻在刷新列表时生效，鼠标提示在下次指向玩家时更新。EllesmereUI 接管侧栏边框时隐藏原生直角边框选项。
 - 聊天链接和“鼠标指向玩家”默认关闭。聊天只改变本地新消息的显示。鼠标提示显示平均装等，括号内为主副手较高装等，右侧为专精，后两项可分别关闭。战斗中或正在手动观察时不会主动发起鼠标观察。
@@ -33,7 +34,14 @@
 
 ### 背包提升识别
 
-在暴雪默认背包、EllesmereUI 背包与 Baganator 中，对值得检查的背包物品显示 **绿色箭头**，并在物品提示中增加 **“装备提升” / “Gear upgrade”** 一行。判断会结合：
+支持暴雪默认背包、EllesmereUI Bags、Baganator、Bagnon、NDui 和 ElvUI。玩家背包中的提升装备会显示**绿色箭头**，物品提示中会增加“装备提升 / Gear upgrade”。箭头使用独立图层，显示在 QFX 装等和部位文字上方。银行不显示背包提升箭头。
+
+在「背包 → 提升箭头」中可为账号统一设置位置、高度（12–32，默认 21）和高于 QFX 文字的层数（1–5，默认 1）。自动位置沿用各背包原有布局，Baganator 跟随宿主角标。也可手动选择九个位置之一。
+
+- 在“装等”和“部位文字”页分别调整“背包”开关。两项都关闭时仍可显示提升箭头。
+- Baganator 需要在图标角落设置中启用 QFX GearBrief 角标。NDui、ElvUI 和 Baganator 自带的装等显示由各自的设置控制。如果看到两组数字，可关闭其中一套背包装等。
+
+判断会结合：
 
 - 当前专精、已装备组合和所选的大秘境或团本参考；
 - 在可读取时，物品在当前升级轨道上可达到的最高装等，以及可用时的制造品质；
@@ -51,12 +59,12 @@
 
 ## 安装 / Installation
 
-1. 从 [Releases](https://github.com/zhufei1000/InspectForEllesmereUI/releases) 下载 `QFXGearBrief_<version>.zip`（当前版本对应 `QFXGearBrief_2.3.62.zip`）。
+1. 从 [Releases](https://github.com/zhufei1000/QFXGearBrief/releases) 下载 `QFXGearBrief_<version>.zip`（当前版本对应 `QFXGearBrief_2.3.64.zip`）。
 2. 将压缩包中的 `QFXGearBrief` 文件夹解压到 `World of Warcraft/_retail_/Interface/AddOns/`。
 3. 如果之前安装过旧名称版本，请先移除旧的 `InspectForEllesmereUI` 文件夹，避免新旧两份插件同时加载；角色存档中的旧 SavedVariables 会保留用于迁移。
 4. 重新启动游戏，或在已有客户端中先退出到角色选择界面再重新进入；游戏内可输入 `/reload` 重载界面。
 
-下载包含运行所需的库、语言、纹理、内置推荐数据库 `GearData` 与 [LICENSE](LICENSE)。EllesmereUI、EllesmereUI 背包、Baganator 与 QFX 插件管理中心均为可选搭配，不是安装依赖。
+下载包含运行所需的库、语言、纹理、内置推荐数据库 `GearData` 与 [LICENSE](LICENSE)。EllesmereUI、EllesmereUI 背包、Baganator、Bagnon、NDui、ElvUI 与 QFX 插件管理中心均为可选搭配，不是安装依赖。
 
 ### 命令与设置
 
@@ -64,15 +72,15 @@
 | --- | --- |
 | `/gearbrief`、`/qfxgearbrief` | 打开独立设置窗口，保留本次登录期间上次查看的分页 |
 | `/gearbrief quick` | 常用总开关 |
-| `/gearbrief itemlevel`、`/gearbrief durability` | 装等、耐久 |
+| `/gearbrief itemlevel`、`/gearbrief slots`、`/gearbrief durability` | 装等、部位文字、耐久 |
 | `/gearbrief progress`、`/gearbrief enchants`、`/gearbrief gems` | 升级进度、附魔、宝石 |
-| `/gearbrief panel`、`/gearbrief upgrades` | 装备清单、背包提升 |
+| `/gearbrief panel`、`/gearbrief upgrades` | 装备清单、背包 |
 | `/gearbrief character`、`/gearbrief mouse` | 兼容旧命令，进入装等页的角色或玩家鼠标提示设置 |
 | `/gearbrief manager` | 打开管理中心对应页，未安装时回到独立设置窗口 |
 | `/gearbrief threshold N`、`/qfxgearbrief threshold N` | 设置加权副属性比较容差（0–100） |
 | `/ifeui`、`/inspectforellesmereui` | 兼容旧命令，与上面使用同一处理逻辑，同样支持 `threshold N` |
 
-游戏设置里的 QFX GearBrief 分类和管理中心入口都可以打开独立窗口。拖动窗口标题可调整位置，按 Esc 关闭。战斗中窗口只读，脱战自动恢复。“背包提升”页的阈值按角色保存，其他显示开关沿用账号设置。
+游戏设置里的 QFX GearBrief 分类和管理中心入口都可以打开独立窗口。拖动窗口标题可调整位置，按 Esc 关闭。战斗中窗口只读，脱战自动恢复。“背包”页的提升阈值按角色保存，其他显示开关沿用账号设置。
 
 公开桥接表为 `_G.QFXGearBriefManagerAPI`，并保留 `_G.InspectForEllesmereUIManagerAPI` 兼容别名；`QFXAddonManagerAPI` 名称保持不变。
 
@@ -98,6 +106,8 @@ python tools/package_recommendations.py
 python tools/verify_packages.py dist/QFXGearBrief_2.3.62.zip
 ```
 
+- [模块维护指南](docs/ARCHITECTURE.md) 列出了图标、观察清单、提升判断和推荐面板的修改入口与测试。
+- `BagSlotAdapters.lua` 负责 NDui、ElvUI 与 Bagnon 的按钮识别和刷新。新接入的背包应复用 `GearLevels.lua` 的文字绘制和 `RecommendationUpgradeDisplay.lua` 的箭头与刷新逻辑，提升判定由 `RecommendationUpgrades.lua` 统一处理。按钮复用和层级测试见 `tests/upgrade_runtime.lua`。
 - `run_recommendation_tests.py` 使用 Lua 5.1 运行时检查全部 Lua 文件语法，并运行旧存档迁移、真实推荐数据、11 种客户端语言、原生/EllesmereUI 样式、背包提升、属性目标与并列显示、设置入口等回归。测试使用模拟客户端 API，不能替代真实客户端检查。
 - `tools/package_recommendations.py` 从 `QFXGearBrief.toc` 读取版本，生成 `dist/QFXGearBrief_<version>.zip`。压缩包根目录为 `QFXGearBrief/`，只包含运行用 Lua/TOC、`libs/`、`locales/`、`texture/`、`GearData/` 与 `LICENSE`；测试、文档、备份和本地数据工具不进入安装包。
 - `tools/verify_packages.py` 校验压缩包只有一个 `QFXGearBrief` 根、根目录 TOC、TOC/XML 引用闭合，并检查发布包不含 Markdown、JSON、Python、备份或日志等文件。
@@ -129,30 +139,26 @@ python -X utf8 tools/local_data/build_data.py --version 1.0.0
 
 - 推送到 `main` 或创建 Pull Request 时，`Check addon` 工作流会安装 `tests/requirements.txt`、运行推荐与界面回归、打包并验证 ZIP。
 - 推送 `v*` 标签，或在 Actions 中手动运行 `Release addon` 并指定已有标签，会触发发布流程：校验标签与 `QFXGearBrief.toc` 版本一致 → 运行测试 → 构建并验证 `dist/QFXGearBrief_<version>.zip` → 生成 `dist/SHA256SUMS.txt` → 创建/更新 GitHub Release（标题 `QFX GearBrief <tag>`）。已正式发布的 Release 不会被重复覆盖。
-- 发布新版本示例（仅在明确正式发版并确定版本号后执行）：
+### 维护者本地检查
 
-```sh
-VERSION=v2.3.62
-git add <changed-files>
-git commit -m "Release ${VERSION}"
-git push origin main
-git tag "${VERSION}"
-git push origin "${VERSION}"
-```
+自动采集器与离线工具共用构建检查。普通采集、打包和客户端同步保持 TOC 版本。仅在明确选择正式发布时递增版本。维护机的 GUI 和发布助手保存在本地，不随插件分发。
 
-当前品牌迁移工作保持版本 `v2.3.62`，不自动递增版本。若 `v2.3.62` 已存在并已发布，按仓库发布工作流的保护逻辑不会覆盖它；正式对外发布前由维护者按发版约定处理版本与标签，不要强推或移动已有发布标签。
+- 使用现有采集页面检查完整性并比对数据，运行 `python -X utf8 tools/local_archon/ci_build.py --check-only`。该命令会刷新中间产物，保留项目中的 `GearData/`。
+- 在维护机运行 `python -X utf8 tools/local_archon/release_local.py --check`，核对仓库、主分支和暂存区，在临时目录测试待发布文件并校验 ZIP。此操作不提交、不打标签、不推送。
+- 正式发布时，采集器检查 `origin` 是否指向 [QFXGearBrief](https://github.com/zhufei1000/QFXGearBrief)，要求本地与远端 `main` 一致、暂存区为空且目标标签不存在。校验成功后同时推送主分支和新标签，并核对 Actions、Release 附件与 CurseForge 上传步骤。
+- 如果推送后报告失败，先查看 [发布记录](https://github.com/zhufei1000/QFXGearBrief/actions/workflows/release.yml)。对已推送的标签重跑原任务，避免重复升版本。工作流会下载已发布的 ZIP 并核对 SHA256，然后复用该附件上传至 CurseForge。
 
 ### CurseForge 自动上传（可选）
 
 1. 在 CurseForge 账号的 [API Tokens](https://legacy.curseforge.com/account/api-tokens) 页面生成上传 Token。
 2. 在 GitHub 仓库 Settings → Secrets and variables → Actions 添加 secret `CF_API_TOKEN`。
 3. 配置后，发布流程会把 GitHub Release 说明作为 Markdown changelog，将同版本 ZIP 上传到 CurseForge 项目 `1735274`，游戏版本从 TOC 的 `## Interface` 行解析。未配置 Token 时自动跳过上传；同文件已存在时跳过，重跑不会重复上传。
-4. 可手动运行 [Verify CurseForge upload](https://github.com/zhufei1000/InspectForEllesmereUI/actions/workflows/cf-verify.yml) 做 dry-run：验证 Token、TOC 版本对应 ZIP、游戏版本匹配与重复文件状态，不上传文件。
+4. 可手动运行 [Verify CurseForge upload](https://github.com/zhufei1000/QFXGearBrief/actions/workflows/cf-verify.yml) 做 dry-run：验证 Token、TOC 版本对应 ZIP、游戏版本匹配与重复文件状态，不上传文件。
 
 本地也可先做 dry-run（未设置 `CF_API_TOKEN` 时跳过在线版本查询，只打印待上传元数据）：
 
 ```sh
-python tools/upload_curseforge.py --project-id 1735274 --zip dist/QFXGearBrief_2.3.62.zip --tag v2.3.62 --dry-run
+python tools/upload_curseforge.py --project-id 1735274 --zip dist/QFXGearBrief_2.3.64.zip --tag v2.3.64 --dry-run
 ```
 
 CurseForge 项目标题、简介、详情和品牌素材见 [CurseForge 文案目录](docs/cf_backup/README.md) 与 [品牌素材目录](docs/media/qfx-gearbrief/)。项目现使用新标题与简介，英文版加中文版的合并详情、5 张新图库图与最终版图标；分类为 `Addons` 类，主分类 `Tooltip`、附加分类 `Bags & Inventory`，已移除 `Unit Frames` 与 `Miscellaneous`。新项目地址为 [QFX GearBrief](https://www.curseforge.com/wow/addons/qfx-gearbrief)，旧地址会重定向至此。

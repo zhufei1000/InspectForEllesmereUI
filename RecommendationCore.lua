@@ -42,7 +42,9 @@ end
 
 --側欄按自己的角色取資料，不依賴推薦窗口目前的 owner/data。
 function R:SidebarData(unit)
-    local specID = self.C.Spec(unit)
+    -- Allow the personal list to resolve ranks without enabling combat inspections.
+    local specID = self.C.Spec(unit, true)
+    if unit == "player" and InCombatLockdown() then self.sidebarDirty = true end
     return self:GetData(specID, self.mode)
 end
 

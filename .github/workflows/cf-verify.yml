@@ -10,8 +10,6 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -22,6 +20,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check CurseForge token
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         shell: bash
         run: |
           if [ -z "$CF_API_TOKEN" ]; then
@@ -31,6 +31,8 @@ jobs:
       - name: Build installable ZIP
         run: python tools/package_recommendations.py
       - name: Dry-run CurseForge upload
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -40,31 +42,3 @@ jobs:
             --zip 'dist/QFXGearBrief_*.zip' \
             --tag "v$version" \
             --dry-run
-      - name: Probe upload endpoint user-agent handling
-        run: |
-          python - <<'PY'
-          import os
-          import urllib.error
-          import urllib.request
-
-          URL = "https://wow.curseforge.com/api/projects/1735274/upload-file"
-
-          def probe(label, headers):
-              request = urllib.request.Request(URL, data=b"", method="POST", headers=headers)
-              try:
-                  with urllib.request.urlopen(request, timeout=30) as response:
-                      code, body = response.status, response.read()[:300]
-              except urllib.error.HTTPError as exc:
-                  code, body = exc.code, exc.read()[:300]
-              text = body.decode("utf-8", errors="replace").replace("\n", " ")[:240]
-              print(f"{label}: code={code} body={text}")
-
-          probe("no-UA", {"Accept": "application/json"})
-          probe("custom-UA", {"Accept": "application/json",
-                              "User-Agent": "QFXGearBrief-release"})
-          token = os.environ.get("CF_API_TOKEN", "")
-          if token:
-              probe("token-empty", {"Accept": "application/json",
-                                    "User-Agent": "QFXGearBrief-release",
-                                    "X-Api-Token": token})
-          PY

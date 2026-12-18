@@ -8,8 +8,13 @@ local statKey = {}
 for _, key in ipairs(R.statKeys) do statKey[key] = true end
 
 local function GetCharacterDB(create)
-    if ns.MigrateLegacyDatabases then ns.MigrateLegacyDatabases() end
+    -- Migration runs on load and before the first table creation; avoid scanning
+    -- both legacy saves again on every stat-target read or write.
     local db = QFXGearBriefCharacterDB
+    if type(db) ~= "table" and ns.MigrateLegacyDatabases then
+        ns.MigrateLegacyDatabases()
+        db = QFXGearBriefCharacterDB
+    end
     if type(db) == "table" then return db end
     if create then
         db = {}

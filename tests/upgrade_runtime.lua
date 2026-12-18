@@ -7,6 +7,7 @@ local onEvent
 function CreateFrame()
     return {RegisterEvent = function() end, SetScript = function(_, _, handler) onEvent = handler end}
 end
+assert(loadfile("DisplayStyles.lua"))("QFXGearBrief", ns)
 load("Compat")
 load("Core")
 local R = ns.Recommendations
@@ -156,8 +157,38 @@ end}
 load("Stats")
 load("Gear")
 load("UpgradeData")
+assert(loadfile("GearItemCache.lua"))("QFXGearBrief",ns)
+load("UpgradeItems")
+load("UpgradeScoring")
 load("Upgrades")
 local goodWrist = link(101, 12841)
+do
+    local stats, tooltip, level = C_Item.GetItemStats, C_TooltipInfo.GetHyperlink, C_Item.GetDetailedItemLevelInfo
+    local hidden, oldSecret = {}, issecretvalue
+    function issecretvalue(v) return rawequal(v, hidden) end
+    for _, failure in ipairs({"stats", "field", "tooltip", "projection"}) do
+        R:InvalidateGearUpgrades(true)
+        if failure == "stats" then C_Item.GetItemStats = function() return nil end
+        elseif failure == "field" then C_Item.GetItemStats = function() return {[tokens[1]]=hidden} end
+        elseif failure == "tooltip" then C_TooltipInfo.GetHyperlink = function() return {lines={}} end
+        else
+            C_Item.GetDetailedItemLevelInfo = function(value)
+                local id, bonus = decode(value)
+                if id == 101 and bonus == 12846 then return nil end
+                return level(value)
+            end
+        end
+        assert(not R:IsGearUpgrade(goodWrist), failure .. " unavailable")
+        C_Item.GetItemStats, C_TooltipInfo.GetHyperlink, C_Item.GetDetailedItemLevelInfo = stats, tooltip, level
+        assert(R:IsGearUpgrade(goodWrist), failure .. " must recover on the next check of the same link")
+    end
+    issecretvalue = oldSecret
+    local effect = link(103, 12841)
+    assert(not R:IsGearUpgrade(effect))
+    local scans = tooltipScans
+    R:InvalidateGearUpgrades()
+    assert(not R:IsGearUpgrade(effect) and tooltipScans == scans, "confirmed effect exclusions stay cached")
+end
 assert(R:IsGearUpgrade(goodWrist), "max-rank projection can mark the lower-rank candidate")
 assert(not R:IsGearUpgrade(link(102, 12841)), "a smaller median-weighted total is not an upgrade")
 assert(not R:IsGearUpgrade(link(101, 12801)), "an untracked 315 item loses to equipped 321 based on current ilvl")
@@ -378,9 +409,14 @@ C_Container = {
 R:InvalidateGearUpgrades(true)
 assert(not R:IsGearUpgrade(link(164, 12854)), "standalone one-hander does not displace a complete weapon layout")
 bagGear[2] = link(163, 12854)
-R:InvalidateGearUpgrades()
+R:InvalidateUpgradeBags()
 assert(R:IsGearUpgrade(link(164, 12854)) and R:IsGearUpgrade(link(163, 12854)),
     "a complete, available pair can beat an equipped two-hander")
+bagGear[2] = nil
+R:InvalidateUpgradeBags()
+assert(not R:IsGearUpgrade(link(164, 12854)), "removing a weapon partner invalidates the previous pair")
+bagGear[2] = link(163,12854)
+R:InvalidateUpgradeBags()
 assert(not R:IsGearUpgrade(link(165, 12854)), "weapon for another specialization cannot trigger a layout switch")
 local savedWrist = wear[9]
 wear[9], bagGear[1], bagGear[2], bagGear[3] = nil, link(101, 12846), link(104, 12802), link(108, 12854)
@@ -388,6 +424,12 @@ R:InvalidateGearUpgrades()
 assert(R:IsGearUpgrade(bagGear[1]) and not R:IsGearUpgrade(bagGear[2]),
     "empty slot only highlights the highest-priority legal bag candidate")
 assert(not R:IsGearUpgrade(bagGear[3]), "a hunter's empty wrist ignores higher-track leather gear")
+local bestWrist = table.remove(bagGear, 1)
+R:InvalidateUpgradeBags()
+assert(R:IsGearUpgrade(bagGear[1]), "an empty slot selects a new best item on bag changes")
+table.insert(bagGear,1,bestWrist)
+R:InvalidateUpgradeBags()
+assert(R:IsGearUpgrade(bestWrist) and not R:IsGearUpgrade(bagGear[2]))
 local actualLevel = UnitLevel
 UnitLevel = function() return 40 end
 R:InvalidateGearUpgrades()
@@ -430,7 +472,7 @@ charge = 1
 R:InvalidateGearUpgrades()
 assert(R:IsGearUpgrade(catalystItem), "one charge preserves the 4-piece threshold")
 canConvert = false
-R:InvalidateGearUpgrades()
+R:InvalidateUpgradeBags()
 assert(not R:IsGearUpgrade(catalystItem), "charges do not make an ineligible bag item convertible")
 charge, canConvert = 0, true
 wear[10] = link(305, 12846)
@@ -471,7 +513,10 @@ local button = {
             SetVertexColor = function(tex, r, g, b, a) tex.vertexColor = {r, g, b, a} end,
             SetSize = function(tex, width, height) tex.width, tex.height = width, height end,
             SetBlendMode = function(tex, mode) tex.blendMode = mode end,
-            SetPoint = function(tex, anchor) tex.anchor = anchor end,
+            ClearAllPoints = function(tex) tex.anchor, tex.fillParent, tex.relative = nil, nil, nil end,
+            SetPoint = function(tex, anchor, relative, _, x, y)
+                tex.anchor, tex.relative, tex.x, tex.y = anchor, relative, x, y
+            end,
             SetShown = function(tex, shown) tex.shown = shown end,
             Hide = function(tex) tex.shown = false end,
         }
@@ -480,15 +525,39 @@ local button = {
         return arrow
     end,
 }
+local function frameLevel(frame) return frame.frameLevel or 10 end
+button.GetFrameLevel = frameLevel
+local function checkArrowLayer(parent, layer)
+    assert(layer ~= parent and layer:GetParent() == parent and layer.texture.shown
+        and layer.texture.shadow.shown and layer:GetFrameLevel() > parent:GetFrameLevel(),
+        "the visible arrow and shadow must use a dedicated layer above the current text parent")
+end
+local createFrame = CreateFrame
+function CreateFrame(kind, name, parent)
+    if not parent then return createFrame(kind, name, parent) end
+    assert(kind == "Frame" and not parent.arrowLayer)
+    local layer = {CreateTexture = button.CreateTexture, GetParent = function() return parent end,
+        GetFrameLevel = frameLevel,
+        SetFrameLevel = function(self, value) self.frameLevel = value end,
+        SetParent = function(_, target) parent = target end,
+        ClearAllPoints = function(self) self.anchor = nil end,
+        SetAllPoints = function(self, target) assert(target == parent); self.anchor = target end}
+    parent.arrowLayer = layer
+    return layer
+end
 local bagItem = newCloak
 C_Container = {GetContainerItemLink = function() return bagItem end}
-local nativeUpdate, overlay
+local nativeUpdate, overlay, bagnonUpdate
 ContainerFrameCombinedBags = {
     IsShown = function() return true end,
     UpdateItems = function() end,
     EnumerateValidItems = function() return ipairs({button}) end,
 }
-function hooksecurefunc(_, method, fn)
+function hooksecurefunc(target, method, fn)
+    if type(target) == "table" and method == "Update" then
+        bagnonUpdate = fn
+        return
+    end
     assert(method == "UpdateItems")
     nativeUpdate = fn
 end
@@ -497,14 +566,25 @@ EUI_Bags = {
     IsVisible = function() return false end,
 }
 
+local gearBriefEvents = {}
+LibStub = {GetLibrary = function(_, name)
+    assert(name == "LibEvent.7000")
+    local function register(_, event, callback) gearBriefEvents[event] = callback end
+    return {attachTrigger=register, attachEvent=register}
+end}
+assert(loadfile("BagSlotAdapters.lua"))("QFXGearBrief", ns)
 load("UpgradeDisplay")
 R:GearUpgradeOnEvent("PLAYER_LOGIN")
 queued()
-assert(button.texture.shown and nativeUpdate and overlay, "visible native bags and the EllesmereUI provider are wired")
-assert(button.texture.width == 19 and button.texture.height == 21 and button.texture.blendMode == "BLEND"
-    and button.texture.atlas == "bags-greenarrow", "the bag arrow uses the native green atlas")
-assert(button.texture.shadow.shown and button.texture.shadow.atlas == "bags-greenarrow"
-    and button.texture.shadow.vertexColor[1] == 0 and button.texture.shadow.vertexColor[4] == 0.9,
+checkArrowLayer(button, button.arrowLayer)
+button.frameLevel = 35
+nativeUpdate(ContainerFrameCombinedBags)
+checkArrowLayer(button, button.arrowLayer)
+assert(button.arrowLayer.texture.shown and nativeUpdate and overlay, "visible native bags and the EllesmereUI provider are wired")
+assert(button.arrowLayer.texture.width == 19 and button.arrowLayer.texture.height == 21 and button.arrowLayer.texture.blendMode == "BLEND"
+    and button.arrowLayer.texture.atlas == "bags-greenarrow", "the bag arrow uses the native green atlas")
+assert(button.arrowLayer.texture.shadow.shown and button.arrowLayer.texture.shadow.atlas == "bags-greenarrow"
+    and button.arrowLayer.texture.shadow.vertexColor[1] == 0 and button.arrowLayer.texture.shadow.vertexColor[4] == 0.9,
     "a dark silhouette follows the native arrow")
 tooltipCallback(GameTooltip, primary)
 tooltipCallback(GameTooltip, {})
@@ -519,29 +599,40 @@ assert(#text == 2, "a non-upgrade tooltip adds no blank line or badge")
 GameTooltip.GetItem = tooltipGetItem
 bagItem = nil
 nativeUpdate(ContainerFrameCombinedBags)
-assert(not button.texture.shown and not button.texture.shadow.shown,
+assert(not button.arrowLayer.texture.shown and not button.arrowLayer.texture.shadow.shown,
     "a reused empty bag button loses both layers of its arrow")
-local ellesmereButton = {IsForbidden = button.IsForbidden, _textOverlay = {CreateTexture = button.CreateTexture}}
+local ellesmereButton = {IsForbidden = button.IsForbidden, _textOverlay = {CreateTexture = button.CreateTexture, GetFrameLevel = frameLevel}}
 overlay(ellesmereButton, {bag = 0, slot = 1, itemLink = newCloak})
-local ellesmereArrow = ellesmereButton._textOverlay.texture
+local ellesmereArrow = ellesmereButton._textOverlay.arrowLayer.texture
 assert(ellesmereArrow.shown and ellesmereArrow.anchor == "BOTTOMRIGHT",
     "EllesmereUI shows the same decision away from the item level in the top-left corner")
 
+do
+    local layer = ellesmereButton._textOverlay.arrowLayer
+    checkArrowLayer(ellesmereButton._textOverlay, layer)
+    ellesmereButton._textOverlay.frameLevel = 50
+    overlay(ellesmereButton, {bag = 0, slot = 1, itemLink = newCloak})
+    checkArrowLayer(ellesmereButton._textOverlay, layer)
+    ellesmereButton._textOverlay = {GetFrameLevel = frameLevel, frameLevel = 88}
+    overlay(ellesmereButton, {bag = 0, slot = 1, itemLink = newCloak})
+    checkArrowLayer(ellesmereButton._textOverlay, layer)
+    assert(layer.anchor == ellesmereButton._textOverlay)
+end
 local getLink=C_Container.GetContainerItemLink
 button.containerFrame=ContainerFrameCombinedBags
 local reads=0
 C_Container.GetContainerItemLink=function() reads=reads+1 end
 ns.RecordBagLink(button,newCloak)
 nativeUpdate(ContainerFrameCombinedBags)
-assert(reads==0 and button.texture.shown,"reuse the link supplied to UpdateItems")
+assert(reads==0 and button.arrowLayer.texture.shown,"reuse the link supplied to UpdateItems")
 ns.RecordBagLink(button,nil)
 nativeUpdate(ContainerFrameCombinedBags)
-assert(reads==0 and not button.texture.shown,"empty slot snapshots clear arrows without a lookup")
+assert(reads==0 and not button.arrowLayer.texture.shown,"empty slot snapshots clear arrows without a lookup")
 nativeUpdate(ContainerFrameCombinedBags)
 assert(reads==1,"a snapshot can never outlive its update")
 C_Container.GetContainerItemLink=function() error("stale bag index") end
 nativeUpdate(ContainerFrameCombinedBags)
-assert(not button.texture.shown)
+assert(not button.arrowLayer.texture.shown)
 C_Container.GetContainerItemLink=getLink
 overlay(ellesmereButton,nil)
 assert(not ellesmereArrow.shown,"recycled provider slots clear their arrows")
@@ -568,13 +659,21 @@ Baganator = {
     },
 }
 CreateFrame = function(kind, _, parent)
-    assert(kind == "Frame" and parent == button)
-    return {
-        CreateTexture = button.CreateTexture,
+    assert(kind == "Frame" and parent)
+    local frame = {
+        CreateTexture = parent.CreateTexture or button.CreateTexture,
+        CreateFontString = parent.CreateFontString,
         SetSize = function(frame, width, height) frame.width, frame.height = width, height end,
+        GetParent = function() return parent end,
+        SetAllPoints = function(frame, target) frame.fillParent = target end,
+        GetFrameLevel = function(frame) return frame.frameLevel or 10 end,
+        SetFrameLevel = function(frame, level) frame.frameLevel = level end,
         Show = function(frame) frame.shown = true end,
         Hide = function(frame) frame.shown = false end,
     }
+    frame.parent = parent
+    if not parent.arrowLayer then parent.arrowLayer = frame end
+    return frame
 end
 R:GearUpgradeOnEvent("ADDON_LOADED", "Baganator")
 queued()
@@ -582,10 +681,17 @@ assert(widgetCount == 1 and filterCount == 1 and lastBaganatorRefresh == "widget
     "Baganator registers the corner and refreshes it independently of its selected upgrade filter")
 local corner = widgetInit(button)
 local baganatorItem = {itemLink = newCloak, itemLocation = {bagID = 0, slotIndex = 1}}
-assert(corner.texture.atlas == "bags-greenarrow" and corner.texture.fillParent and corner.texture.shadow,
-    "the Baganator widget uses the shared native arrow and moves its shadow with the corner")
+assert(corner.arrowLayer.texture.atlas == "bags-greenarrow" and corner.upgradeArrow == corner.arrowLayer.texture
+    and corner.arrowLayer.texture.fillParent and corner.arrowLayer.texture.shadow
+    and corner.arrowLayer.fillParent == corner and corner.overlay.fillParent == button
+    and corner.arrowLayer:GetParent() == corner.overlay
+    and corner.arrowLayer:GetFrameLevel() > corner.overlay:GetFrameLevel(),
+    "mandatory layering rule: the upgrade arrow stays above all QFX icon text in a higher frame layer")
 assert(widgetUpdate(corner, baganatorItem) and baganatorFilter(newCloak),
     "the Baganator icon and filter use the same upgrade rule")
+corner.overlay:SetFrameLevel(70)
+assert(widgetUpdate(corner, baganatorItem))
+checkArrowLayer(corner.overlay, corner.arrowLayer)
 assert(not widgetUpdate(corner, {itemLink = newCloak})
     and not widgetUpdate(corner, {itemLink = newCloak, itemLocation = {bagID = 12, slotIndex = 1}})
     and not widgetUpdate(corner, {itemLink = oldCloak, itemLocation = {bagID = 0, slotIndex = 1}}),
@@ -595,27 +701,49 @@ R:GearUpgradeOnEvent("PLAYER_EQUIPMENT_CHANGED")
 queued()
 assert(lastBaganatorRefresh == "widgets,searches" and widgetCount == 1 and filterCount == 1,
     "gear changes refresh both Baganator surfaces without duplicate registration")
+lastBaganatorRefresh = nil
+gearBriefEvents.ITEMLEVEL_DISPLAY_CHANGED(nil, "SlotTextFontSizeBank")
+assert(not lastBaganatorRefresh, "bank styles do not touch bag widgets or searches")
+gearBriefEvents.ITEMLEVEL_DISPLAY_CHANGED(nil, "SlotTextFontSizeBag")
+assert(lastBaganatorRefresh == "widgets",
+    "bag text settings refresh only the Baganator item widgets")
 corner:Show()
 combat = true
 R:GearUpgradeOnEvent("PLAYER_REGEN_DISABLED")
 assert(not ellesmereArrow.shown and not ellesmereArrow.shadow.shown and not R:IsGearUpgrade(goodWrist), "combat hides stale marks and pauses decisions")
 assert(not corner.shown and not widgetUpdate(corner, baganatorItem),
     "Baganator hides stale widgets and pauses their evaluation in combat")
+QFXGearBriefDB = {UpgradeArrowSize = 27}
+gearBriefEvents.UPGRADE_ARROW_STYLE_CHANGED()
+assert(ellesmereArrow.height == 21)
 combat = false
 widgetActive = false
 R:GearUpgradeOnEvent("PLAYER_REGEN_ENABLED")
+assert(ellesmereArrow.height == 27)
+QFXGearBriefDB = nil
+gearBriefEvents.UPGRADE_ARROW_STYLE_CHANGED()
 queued()
 assert(lastBaganatorRefresh == "searches", "the Baganator filter still refreshes with the corner disabled")
 
 R:InvalidateGearUpgrades(true)
 queued()
 assert(R:IsGearUpgrade(goodWrist), "same-track gear loads its weighted ratings on demand")
+requiredLevels[101] = 1000
+gearBriefEvents.ITEM_CHANGED(nil, goodWrist, goodWrist)
+queued()
+assert(not R:IsGearUpgrade(goodWrist), "changed metadata must invalidate even an identical link")
+requiredLevels[101] = nil
+gearBriefEvents.ITEM_CHANGED(nil, goodWrist, goodWrist)
+queued()
+assert(R:IsGearUpgrade(goodWrist), "a changed item can be read again with the same link")
 local beforeBagScans = tooltipScans
 R:GearUpgradeOnEvent("BAG_UPDATE_DELAYED")
 queued()
 assert(R:IsGearUpgrade(goodWrist) and tooltipScans == beforeBagScans,
     "a bag update refreshes the verdict but reuses the same link's ratings")
 
+assert(loadfile("tests/bag_benchmark.lua"))(R,link,ns)
+queued()
 local readItemInfo = C_Item.GetItemInfo
 local loaded, requests = false, 0
 C_Item.GetItemInfo = function(value)
@@ -637,12 +765,18 @@ assert(R:IsGearUpgrade(goodWrist), "loaded metadata triggers a fresh calculation
 
 -- Load the real icon cache and verify sharing in both directions.
 local noop=function() end
-LibStub={GetLibrary=function() return {attachEvent=noop,attachTrigger=noop} end}
+local gearLevelEvents = {}
+LibStub={GetLibrary=function() return {attachEvent=noop,attachTrigger=function(_, event, callback)
+    gearLevelEvents[event] = gearLevelEvents[event] or {}
+    gearLevelEvents[event][#gearLevelEvents[event] + 1] = callback
+end} end}
 ns.Readable=function(v) return v end
 PaperDollFrame={HookScript=noop}
-QFXGearBriefDB={EnableItemLevel=true,EnableItemLevelBag=true}
+QFXGearBriefDB={EnableItemLevel=true,EnableItemLevelBag=true,EnableSlotText=true,EnableSlotTextBag=true}
 local label={SetPoint=noop,ClearAllPoints=noop,SetText=noop,SetTextColor=noop,SetFont=noop,Show=noop,Hide=noop}
-local icon={CreateFontString=function() return label end}
+local icon={IsShown=function() return true end,CreateFontString=function() return label end}
+assert(loadfile("GearIcons.lua"))("QFXGearBrief",ns)
+assert(loadfile("GearIconLayout.lua"))("QFXGearBrief",ns)
 assert(loadfile("GearLevels.lua"))("QFXGearBrief",ns)
 local instant, detailed=C_Item.GetItemInfoInstant,C_Item.GetDetailedItemLevelInfo
 local counts={}
@@ -662,4 +796,267 @@ assert(not R:IsGearUpgrade(reverse))
 local before=counts[reverse]
 ns.PaintGearLevel(icon,"Bag",reverse)
 assert(counts[reverse]==before,"icon reuses upgrade facts")
+
+-- Real GearLevels painting through the Baganator corner widget frame.
+INVTYPE_CLOAK = "Cloak"
+local function newFontString()
+    local fs = {shown = false, text = ""}
+    function fs:SetPoint(...) self.point = {...} end
+    function fs:ClearAllPoints() self.point = nil end
+    function fs:SetFont(...) self.font = {...} end
+    function fs:SetWordWrap(value) self.wordWrap = value end
+    function fs:SetJustifyH(value) self.justifyH = value end
+    function fs:SetWidth(width) self.width = width end
+    function fs:SetText(value) self.text = value end
+    function fs:SetTextColor(...) self.color = {...} end
+    function fs:Show() self.shown = true end
+    function fs:Hide() self.shown = false end
+    function fs:IsShown() return self.shown end
+    return fs
+end
+local baganatorButton = {
+    IsForbidden = function() return false end,
+    IsShown = function() return true end,
+    CreateTexture = button.CreateTexture,
+    CreateFontString = function(self)
+        self.fontStrings = self.fontStrings or {}
+        local fs = newFontString()
+        self.fontStrings[#self.fontStrings + 1] = fs
+        return fs
+    end,
+}
+local textCorner = widgetInit(baganatorButton)
+local oldBagItem = {itemLink = oldCloak, itemLocation = {bagID = 0, slotIndex = 1}}
+assert(widgetUpdate(textCorner, oldBagItem),
+    "a non-upgrade Baganator backpack item shows QFX text instead of returning false")
+local function visibleTexts()
+    local result = {}
+    for _, fs in ipairs(textCorner.overlay.fontStrings or {}) do
+        if fs.shown then result[#result + 1] = tostring(fs.text) end
+    end
+    return table.concat(result, "|")
+end
+local oldText = visibleTexts()
+assert(oldText:find("298", 1, true) and oldText:find("Cloak", 1, true),
+    "the Baganator widget paints the item level and equipment slot text into the shared overlay")
+assert(textCorner.upgradeArrow.shown == false and textCorner.upgradeArrow.shadow.shown == false,
+    "text visibility never leaves the upgrade arrow visible on a non-upgrade item")
+local upgradeBagItem = {itemLink = newCloak, itemLocation = {bagID = 0, slotIndex = 1}}
+assert(widgetUpdate(textCorner, upgradeBagItem) and visibleTexts():find("334", 1, true)
+    and textCorner.upgradeArrow.shown == true,
+    "a Baganator upgrade item shows both its painted text and green arrow")
+assert(not widgetUpdate(textCorner, {itemLink = oldCloak, itemLocation = {bagID = 12, slotIndex = 1}})
+    and not textCorner.upgradeArrow.shown,
+    "non-player containers clear both text and arrow from the recycled corner widget")
+assert(widgetUpdate(textCorner, oldBagItem),
+    "reusing the same button restores the QFX text when it returns to a player bag")
+QFXGearBriefDB.EnableItemLevelBag = false
+QFXGearBriefDB.EnableSlotTextBag = false
+for _, callback in ipairs(gearLevelEvents.ITEMLEVEL_DISPLAY_CHANGED) do callback(nil, "EnableItemLevelBag") end
+assert(not widgetUpdate(textCorner, oldBagItem) and textCorner.upgradeArrow.shown == false,
+    "the Baganator widget respects the bag item-level and slot-text switches")
+QFXGearBriefDB.EnableItemLevelBag = true
+QFXGearBriefDB.EnableSlotTextBag = true
+for _, callback in ipairs(gearLevelEvents.ITEMLEVEL_DISPLAY_CHANGED) do callback(nil, "EnableItemLevelBag") end
+assert(widgetUpdate(textCorner, oldBagItem) and visibleTexts():find("298", 1, true),
+    "the corner widget refreshes after the bag text switches are enabled again")
+
+-- Bagnon: native SetItemButtonQuality reaches custom BagBrother buttons, so
+-- route player bags into GearLevels and hook its ContainerItem.Update for arrows.
+local bagnonBag = 0
+local bagnonClass = {Update = function() end}
+Bagnon = {ContainerItem = bagnonClass}
+local bagnonButton = setmetatable({
+    GetFrameLevel = frameLevel,
+    IsForbidden = function() return false end,
+    IsShown = function() return true end,
+    GetBag = function() return bagnonBag end,
+    GetID = function() return 1 end,
+    CreateTexture = button.CreateTexture,
+    CreateFontString = function(self)
+        self.fontStrings = self.fontStrings or {}
+        local fs = newFontString()
+        self.fontStrings[#self.fontStrings + 1] = fs
+        return fs
+    end,
+    info = {hyperlink = oldCloak},
+}, bagnonClass)
+queued()
+assert(bagnonUpdate, "the Bagnon ContainerItem.Update post-hook is installed once loaded")
+QFXGearBriefDB.EnableItemLevelOther = false
+QFXGearBriefDB.EnableSlotTextOther = false
+assert(ns.RouteGearButton(bagnonButton, oldCloak, 4),
+    "Bagnon player bag buttons route to the dedicated Bag category before the legacy Other path")
+local function visibleBagnonTexts()
+    local result = {}
+    for _, fs in ipairs(bagnonButton.fontStrings or {}) do
+        if fs.shown then result[#result + 1] = tostring(fs.text) end
+    end
+    return table.concat(result, "|")
+end
+local bagnonText = visibleBagnonTexts()
+assert(bagnonText:find("298", 1, true) and bagnonText:find("Cloak", 1, true),
+    "Bagnon backpack text is painted from the Bag settings even with Other disabled")
+bagnonBag = 12
+assert(not ns.RouteGearButton(bagnonButton, oldCloak, 4),
+    "Bagnon non-player containers keep their existing fallback instead of being mislabelled as a backpack")
+bagnonBag = 0
+bagnonButton.info.hyperlink = newCloak
+bagnonUpdate(bagnonButton)
+checkArrowLayer(bagnonButton, bagnonButton.arrowLayer)
+bagnonButton.frameLevel = 95
+bagnonUpdate(bagnonButton)
+checkArrowLayer(bagnonButton, bagnonButton.arrowLayer)
+assert(bagnonButton.arrowLayer and bagnonButton.arrowLayer.texture.atlas == "bags-greenarrow"
+    and bagnonButton.arrowLayer.texture.shown,
+    "an upgrade Bagnon item shows the green QFX arrow using the shared native atlas")
+bagnonButton.info.hyperlink = oldCloak
+bagnonUpdate(bagnonButton)
+assert(bagnonButton.arrowLayer.texture.shown == false,
+    "a non-upgrade Bagnon item hides the QFX arrow")
+bagnonButton.info.hyperlink = oldCloak
+R:InvalidateGearUpgrades()
+queued()
+assert(not bagnonButton.arrowLayer.texture.shown,
+    "equipment context refresh hides a stale Bagnon arrow without another Bagnon update")
+bagnonButton.info.hyperlink = newCloak
+R:InvalidateGearUpgrades()
+queued()
+assert(bagnonButton.arrowLayer.texture.shown,
+    "equipment context refresh shows the Bagnon arrow on an existing button")
+combat = true
+R:GearUpgradeOnEvent("PLAYER_REGEN_DISABLED")
+assert(not bagnonButton.arrowLayer.texture.shown,
+    "combat hides the Bagnon arrow together with the shared arrow pool")
+combat = false
+R:InvalidateGearUpgrades()
+queued()
+assert(bagnonButton.arrowLayer.texture.shown,
+    "leaving combat restores the Bagnon arrow through the deferred display refresh")
+-- Local NDui cargBags and ElvUI Bags contracts, including already-populated slots.
+do
+    local originalHook = hooksecurefunc
+    local callbacks = {}
+    local class = {OnUpdateButton = noop}
+    local function slotButton()
+        return {GetFrameLevel=frameLevel, IsForbidden=button.IsForbidden, IsShown=bagnonButton.IsShown,
+            CreateTexture=button.CreateTexture, CreateFontString=bagnonButton.CreateFontString}
+    end
+    local nd, elv = slotButton(), slotButton()
+    nd.bagId, nd.slotId = 0, 2
+    NDui_Backpack = {buttons={nd}, GetClass=function(_, name)
+        assert(name=="ItemButton")
+        return class
+    end}
+    ElvUI_ContainerFrame = {Bags={[0]={elv, numSlots=1}}}
+    elv.bagFrame, elv.BagID, elv.SlotID, elv.itemLink = ElvUI_ContainerFrame, 0, 1, newCloak
+    local module = {BagFrame=ElvUI_ContainerFrame, UpdateSlot=noop}
+    ElvUI = {{GetModule=function(_, name, silent) assert(name=="Bags" and silent); return module end}}
+    hooksecurefunc = function(owner, name, fn)
+        if owner ~= class and owner ~= module then return originalHook(owner, name, fn) end
+        assert(not callbacks[name], "duplicate host hook")
+        callbacks[name] = fn
+    end
+    local originalRead = C_Container.GetContainerItemLink
+    local ndLink = newCloak
+    C_Container.GetContainerItemLink = function(bag, slot)
+        if bag==0 and slot==2 then return ndLink end
+        return originalRead(bag, slot)
+    end
+    R:GearUpgradeOnEvent("ADDON_LOADED", "NDui")
+    R:GearUpgradeOnEvent("ADDON_LOADED", "ElvUI")
+    queued()
+    assert(callbacks.OnUpdateButton and callbacks.UpdateSlot)
+    assert(ns.RouteGearButton(elv,newCloak,4), "claim ElvUI before the generic Other path")
+    local function verify(b)
+        checkArrowLayer(b, b.arrowLayer)
+        local texts={}
+        for _, fs in ipairs(b.fontStrings or {}) do
+            if fs.shown then texts[tostring(fs.text)] = true end
+        end
+        assert(texts["334"] and texts.Cloak, "both QFX labels must use the Bag category")
+    end
+    verify(nd)
+    verify(elv)
+    do
+        local db = QFXGearBriefDB
+        local refresh = gearBriefEvents.UPGRADE_ARROW_STYLE_CHANGED
+        db.UpgradeArrowPoint, db.UpgradeArrowSize, db.UpgradeArrowLevel = "TOPRIGHT", 32, 5
+        refresh()
+        for _, layer in ipairs({nd.arrowLayer, elv.arrowLayer, corner.arrowLayer, button.arrowLayer}) do
+            local icon = layer.texture
+            assert(icon.anchor == "TOPRIGHT" and icon.x == -1 and icon.y == -1)
+            assert(icon.width == 29 and icon.height == 32 and icon.shadow.height == 34)
+            assert(layer:GetFrameLevel() == layer:GetParent():GetFrameLevel() + 5)
+        end
+        assert(corner.upgradeArrow.relative == corner.overlay and not corner.upgradeArrow.fillParent)
+        assert(ellesmereArrow.anchor == "TOPRIGHT")
+        verify(nd)
+        verify(elv)
+        db.UpgradeArrowPoint, db.UpgradeArrowSize, db.UpgradeArrowLevel = "invalid", -3, 0
+        refresh()
+        assert(nd.arrowLayer.texture.height == 12 and nd.arrowLayer.texture.anchor == "TOPLEFT")
+        assert(ellesmereArrow.anchor == "BOTTOMRIGHT" and corner.upgradeArrow.fillParent)
+        assert(corner.arrowLayer:GetFrameLevel() == corner.overlay:GetFrameLevel() + 1)
+        db.UpgradeArrowPoint, db.UpgradeArrowSize, db.UpgradeArrowLevel = nil, nil, nil
+        refresh()
+        assert(corner.width == 19 and corner.height == 21)
+    end
+    NDui_Backpack.buttonClass = class
+    local function repaint(b, link)
+        if b == nd then
+            ndLink = link
+            callbacks.OnUpdateButton(nd, {link=link})
+        else
+            elv.itemLink = link
+            callbacks.UpdateSlot(module, elv.bagFrame, 0, 1)
+        end
+    end
+    QFXGearBriefDB.UpgradeArrowLevel = 4
+    gearBriefEvents.UPGRADE_ARROW_STYLE_CHANGED()
+    for _, b in ipairs({nd, elv}) do
+        local layer = b.arrowLayer
+        b.frameLevel=142
+        repaint(b, newCloak)
+        verify(b)
+        repaint(b, oldCloak)
+        assert(not layer.texture.shown and not layer.texture.shadow.shown and ns.HasGearLevelText(b))
+        repaint(b, nil)
+        assert(not layer.texture.shown and not ns.HasGearLevelText(b))
+        repaint(b, newCloak)
+        assert(layer==b.arrowLayer and layer:GetFrameLevel()==146)
+        verify(b)
+    end
+    QFXGearBriefDB.UpgradeArrowLevel = nil
+    gearBriefEvents.UPGRADE_ARROW_STYLE_CHANGED()
+    for _, enabled in ipairs({false,true}) do
+        QFXGearBriefDB.EnableItemLevelBag = enabled
+        QFXGearBriefDB.EnableSlotTextBag = enabled
+        for _, callback in ipairs(gearLevelEvents.ITEMLEVEL_DISPLAY_CHANGED) do callback(nil, "EnableItemLevelBag") end
+        for _, b in ipairs({nd,elv}) do
+            assert(ns.HasGearLevelText(b)==enabled, "both adapters follow Bag settings without a host update")
+            checkArrowLayer(b, b.arrowLayer)
+        end
+    end
+    nd.bagId=12
+    repaint(nd, newCloak)
+    assert(not nd.arrowLayer.texture.shown and not ns.HasGearLevelText(nd))
+    nd.bagId=0
+    local bank = slotButton()
+    bank.itemLink=newCloak
+    callbacks.UpdateSlot(module,{Bags={[0]={bank}}},0,1)
+    assert(not bank.arrowLayer and not bank.fontStrings, "bank is not a player backpack")
+    combat=true
+    R:GearUpgradeOnEvent("PLAYER_REGEN_DISABLED")
+    repaint(nd,newCloak)
+    repaint(elv,newCloak)
+    assert(not nd.arrowLayer.texture.shown and not elv.arrowLayer.texture.shown)
+    combat=false
+    R:GearUpgradeOnEvent("PLAYER_REGEN_ENABLED")
+    queued()
+    verify(nd)
+    verify(elv)
+    hooksecurefunc, C_Container.GetContainerItemLink = originalHook, originalRead
+end
+print("PASS NDui and ElvUI: startup, hooks, bag text, arrow layer, recycling and combat")
 print("PASS upgrade display: item links, two-ring replacement, track, ranking, median weights, Catalyst and bag/tooltip integration")

@@ -36,6 +36,7 @@ for _,method in ipairs({"SetWidth","SetHeight","SetPoint","SetTexture","SetTexCo
     "GetFontObject","SetJustifyH","SetVertexColor","EnableMouse","RegisterEvent","SetScale","SetFrameLevel"}) do
     methods[method]=function() end
 end
+function methods.SetFont(self,path,size,flags) self.fontPath,self.fontSize,self.fontFlags=path,size,flags end
 function CreateFrame(kind,name,parent,template)
     local frame=setmetatable({parent=parent,shown=true,scripts={}}, {__index=methods})
     frames[#frames+1]=frame
@@ -107,7 +108,6 @@ worn = link
 ready = false
 QFXGearBriefDB={EnableItemLevel=true,EnableItemLevelOther=true}
 function GuildNewsButton_SetText() end
-function EquipmentFlyout_DisplayButton() end
 function C_Item.GetItemLink() return link end
 local completeFlyout
 Item = {CreateFromItemLocation=function()
@@ -116,11 +116,25 @@ Item = {CreateFromItemLocation=function()
 end}
 CharacterHeadSlot=CreateFrame("Button")
 function CharacterHeadSlot:GetID() return 1 end
-function GetInventoryItemDurability() return 45,90 end
+local durabilitySecret = false
+function GetInventoryItemDurability() return durabilitySecret and secret or 45, durabilitySecret and secret or 90 end
 function methods:ClearAllPoints() end
 function methods:SetFormattedText(pattern,...) self.text=string.format(pattern,...) end
 function methods:SetPoint(point) self.point=point end
-assert(loadfile("ItemLevel.lua"))()
+do
+    local icons = {}
+    for _, name in ipairs({"DisplayStyles","GearIcons","ItemLevel","GearDurability"}) do
+        assert(loadfile(name..".lua"))("QFXGearBrief",icons)
+    end
+end
+local events=LibStub:GetLibrary("LibEvent.7000")
+assert(hooks.EquipmentFlyout_DisplayButton == nil,
+    "the ALT equipment hook waits when Blizzard_EquipmentManager has not loaded yet")
+function EquipmentFlyout_DisplayButton() end
+events:event("ADDON_LOADED", "Blizzard_EquipmentManager")
+assert(type(hooks.EquipmentFlyout_DisplayButton) == "function",
+    "the ALT equipment hook installs when Blizzard_EquipmentManager loads on demand")
+events:event("ADDON_LOADED", "Blizzard_EquipmentManager")
 local first,second=CreateFrame("Button"),CreateFrame("Button")
 hooks.SetItemButtonQuality(first,4,link)
 hooks.SetItemButtonQuality(second,4,link)
@@ -148,7 +162,6 @@ assert(not news.text.message)
 QFXGearBriefDB.EnableItemLevelGuildNews=true
 hooks.GuildNewsButton_SetText(news,nil,"%s %s","Name",message)
 assert(news.text.message and news.text.message:find("321:Armor",1,true))
-local events=LibStub:GetLibrary("LibEvent.7000")
 local fly=CreateFrame("Button")
 fly.itemLocation={}
 QFXGearBriefDB.EnableItemLevelAltEquipment=false
@@ -157,6 +170,22 @@ assert(not fly.ItemLevelFrame:IsShown())
 QFXGearBriefDB.EnableItemLevelAltEquipment=true
 events:trigger("ITEMLEVEL_DISPLAY_CHANGED","EnableItemLevelAltEquipment")
 assert(fly.ItemLevelFrame:IsShown() and fly.ItemLevelFrame.levelString.text==first.ItemLevelFrame.levelString.text)
+INVTYPE_HEAD="Head"
+QFXGearBriefDB.EnableSlotText=true
+QFXGearBriefDB.EnableSlotTextOther=true
+QFXGearBriefDB.EnableSlotTextAltEquipment=true
+QFXGearBriefDB.EnableItemLevel=false
+events:trigger("ITEMLEVEL_DISPLAY_CHANGED","EnableItemLevel")
+for _, b in ipairs({first,fly}) do
+    assert(b.ItemLevelFrame:IsShown() and not b.ItemLevelFrame.levelString:IsShown())
+    assert(b.ItemLevelFrame.slotString:IsShown() and b.ItemLevelFrame.slotString.text=="Head")
+end
+QFXGearBriefDB.EnableSlotTextOther=false
+events:trigger("ITEMLEVEL_DISPLAY_CHANGED","EnableSlotTextOther")
+assert(not first.ItemLevelFrame:IsShown() and fly.ItemLevelFrame:IsShown())
+QFXGearBriefDB.EnableSlotText=false
+QFXGearBriefDB.EnableItemLevel=true
+events:trigger("ITEMLEVEL_DISPLAY_CHANGED","EnableItemLevel")
 local getLink=C_Item.GetItemLink
 C_Item.GetItemLink=function() return nil end
 hooks.EquipmentFlyout_DisplayButton(fly)
@@ -175,6 +204,28 @@ assert(durability.text=="50%")
 QFXGearBriefDB.GearDurabilityAnchorPoint="TOPLEFT"
 events:trigger("ANCHOR_POINT_CHANGED","GearDurabilityAnchorPoint")
 assert(durability.point=="TOPLEFT")
+QFXGearBriefDB.GearDurabilityFontSize=17
+events:trigger("GEAR_DURABILITY_DISPLAY_CHANGED")
+assert(durability.fontSize==17 and durability.fontPath==STANDARD_TEXT_FONT,
+    "durability percentage text uses its configured font size")
+QFXGearBriefDB.GearDurabilityFontSize=9
+events:trigger("GEAR_DURABILITY_DISPLAY_CHANGED")
+assert(durability.fontSize==9,"durability font size can be changed independently of position")
+do
+    local writes = 0
+    local oldSetFont, oldSetFormattedText = durability.SetFont, durability.SetFormattedText
+    durability.SetFont = function(...) writes = writes + 1; return oldSetFont(...) end
+    durability.SetFormattedText = function(...) writes = writes + 1; return oldSetFormattedText(...) end
+    events:trigger("GEAR_DURABILITY_DISPLAY_CHANGED")
+    assert(writes == 0 and durability.text == "50%", "unchanged durability refreshes skip font and text writes")
+    durabilitySecret = true
+    events:trigger("GEAR_DURABILITY_DISPLAY_CHANGED")
+    assert(durability.text == "", "restricted durability values clear the label without arithmetic")
+    durabilitySecret = false
+    durability.SetFont, durability.SetFormattedText = oldSetFont, oldSetFormattedText
+    events:trigger("GEAR_DURABILITY_DISPLAY_CHANGED")
+    assert(durability.text == "50%")
+end
 QFXGearBriefDB.ShowGearDurability=false
 events:trigger("GEAR_DURABILITY_DISPLAY_CHANGED")
 assert(durability.text=="")
@@ -287,6 +338,7 @@ local optionState = {version = 99, ShowGearDurability = false, ShowGemAndEnchant
 QFXGearBriefDB = optionState
 SlashCmdList = {}
 local beforeOptions = #frames
+assert(loadfile("DisplayStyles.lua"))("QFXGearBrief", ns)
 assert(loadfile("Options.lua"))("QFXGearBrief", ns)
 listeners:event("VARIABLES_LOADED")
 assert(#frames == beforeOptions + 2 and optionState.version == 99 and optionState.ShowGearDurability == false
