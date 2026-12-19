@@ -581,7 +581,7 @@ button.frameLevel = 35
 nativeUpdate(ContainerFrameCombinedBags)
 checkArrowLayer(button, button.arrowLayer)
 assert(button.arrowLayer.texture.shown and nativeUpdate and overlay, "visible native bags and the EllesmereUI provider are wired")
-assert(button.arrowLayer.texture.width == 19 and button.arrowLayer.texture.height == 21 and button.arrowLayer.texture.blendMode == "BLEND"
+assert(button.arrowLayer.texture.width == 20 and button.arrowLayer.texture.height == 22 and button.arrowLayer.texture.blendMode == "BLEND"
     and button.arrowLayer.texture.atlas == "bags-greenarrow", "the bag arrow uses the native green atlas")
 assert(button.arrowLayer.texture.shadow.shown and button.arrowLayer.texture.shadow.atlas == "bags-greenarrow"
     and button.arrowLayer.texture.shadow.vertexColor[1] == 0 and button.arrowLayer.texture.shadow.vertexColor[4] == 0.9,
@@ -715,7 +715,7 @@ assert(not corner.shown and not widgetUpdate(corner, baganatorItem),
     "Baganator hides stale widgets and pauses their evaluation in combat")
 QFXGearBriefDB = {UpgradeArrowSize = 27}
 gearBriefEvents.UPGRADE_ARROW_STYLE_CHANGED()
-assert(ellesmereArrow.height == 21)
+assert(ellesmereArrow.height == 22)
 combat = false
 widgetActive = false
 R:GearUpgradeOnEvent("PLAYER_REGEN_ENABLED")
@@ -1000,7 +1000,8 @@ do
         assert(corner.arrowLayer:GetFrameLevel() == corner.overlay:GetFrameLevel() + 1)
         db.UpgradeArrowPoint, db.UpgradeArrowSize, db.UpgradeArrowLevel = nil, nil, nil
         refresh()
-        assert(corner.width == 19 and corner.height == 21)
+        assert(corner.width == 20 and corner.height == 22)
+        assert(corner.arrowLayer:GetFrameLevel() > corner.overlay:GetFrameLevel())
     end
     NDui_Backpack.buttonClass = class
     local function repaint(b, link)

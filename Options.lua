@@ -70,7 +70,7 @@ DefaultDB.EnableMouseItemLevel = false
 DefaultDB.EnableMouseSpecialization = true
 DefaultDB.EnableMouseWeaponLevel = true
 
-DefaultDB.PaperDollItemLevelOutsideString = false
+DefaultDB.PaperDollItemLevelOutsideString = true
 DefaultDB.PaperDollOutsideTrack = true
 DefaultDB.PaperDollEnchant = true
 DefaultDB.PaperDollSockets = true

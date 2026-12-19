@@ -89,7 +89,7 @@ end
 
 -- Options uses this table to seed dropdowns and route changed settings to the
 -- existing display refresh triggers without coupling them to GearLevels.
-S.Defaults = {UpgradeArrowPoint = "AUTO", UpgradeArrowSize = 21, UpgradeArrowLevel = 1}
+S.Defaults = {UpgradeArrowPoint = "AUTO", UpgradeArrowSize = 22, UpgradeArrowLevel = 1}
 S.KeyEvent = {}
 for key in pairs(S.Defaults) do S.KeyEvent[key] = "UPGRADE_ARROW_STYLE_CHANGED" end
 

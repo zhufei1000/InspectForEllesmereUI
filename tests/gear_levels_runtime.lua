@@ -230,7 +230,7 @@ do
 end
 do
     local position, size, level = controls[ns.L.UpgradeArrowPoint], controls[ns.L.UpgradeArrowSize], controls[ns.L.UpgradeArrowLevel]
-    assert(position.getValue()=="AUTO" and #position.order==10 and size.getValue()==21 and level.getValue()==1)
+    assert(position.getValue()=="AUTO" and #position.order==10 and size.getValue()==22 and level.getValue()==1)
     position.setValue("LEFT")
     size.setValue(24)
     level.setValue(4)
@@ -276,6 +276,9 @@ local db = QFXGearBriefDB
 assert(not db.EnableMouseItemLevel and not db.EnableItemLevelChat and not db.EnableItemLevelTrade)
 PaperDollFrame:OnShow()
 assert(CharacterHeadSlot.font.text==450)
+assert(db.PaperDollItemLevelOutsideString and CharacterHeadSlot.font.relative=="RIGHT"
+    and CharacterHeadSlot.font.x==8, "fresh character item levels appear outside the icon")
+ns.SetSetting("PaperDollItemLevelOutsideString",false)
 ns.SetSetting("ItemLevelAnchorPoint","RIGHT")
 ns.SetSetting("ItemLevelFontSize",16)
 local colorMode=controls[ns.L.ShowColoredItemLevelString]

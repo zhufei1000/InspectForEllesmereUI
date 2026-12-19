@@ -134,7 +134,7 @@ assert(QFXGearBriefDB.PaperDollLevelPoint == "DEFAULT" and QFXGearBriefDB.PaperD
 assert(QFXGearBriefDB.ItemLevelAnchorPoint == "TOP" and QFXGearBriefDB.ItemLevelFontSize == 12
     and QFXGearBriefDB.SlotTextAnchorPoint == "BOTTOMLEFT" and QFXGearBriefDB.SlotTextFontSize == 10
     and QFXGearBriefDB.GearDurabilityAnchorPoint == "BOTTOM" and QFXGearBriefDB.GearDurabilityFontSize == 9)
-assert(QFXGearBriefDB.UpgradeArrowPoint == "AUTO" and QFXGearBriefDB.UpgradeArrowSize == 21
+assert(QFXGearBriefDB.UpgradeArrowPoint == "AUTO" and QFXGearBriefDB.UpgradeArrowSize == 22
     and QFXGearBriefDB.UpgradeArrowLevel == 1 and QFXGearBriefDB.SlotTextColor == "ffffff"
     and QFXGearBriefDB.SlotTextOutline == "NONE")
 assert(QFXGearBriefDB.EnableItemLevel == true and QFXGearBriefDB.EnableSlotText == true
@@ -142,6 +142,7 @@ assert(QFXGearBriefDB.EnableItemLevel == true and QFXGearBriefDB.EnableSlotText 
     and QFXGearBriefDB.EnableSlotTextBag == true and QFXGearBriefDB.EnableSlotTextAuction == true
     and QFXGearBriefDB.EnableGearLists == true and QFXGearBriefDB.ShowInspectItemSheet == true
     and QFXGearBriefDB.ShowCharacterItemSheet == true and QFXGearBriefDB.PaperDollOutsideTrack == true
+    and QFXGearBriefDB.PaperDollItemLevelOutsideString == true
     and QFXGearBriefDB.ShowUpgradeInfo == true and QFXGearBriefDB.InspectListTrack == true
     and QFXGearBriefDB.InspectListLevel == true and QFXGearBriefDB.EnableMouseItemLevel == false
     and QFXGearBriefDB.EnableMouseSpecialization == true and QFXGearBriefDB.InspectNameFont == "default")
@@ -153,6 +154,7 @@ InspectForEllesmereUIDB = {
     version = 2, EnableItemLevel = true, ShowGemAndEnchant = false, ShowUpgradeInfo = false,
     ShowItemSlotString = true, ShowBagSlotString = false, ShowItemBorder = true,
     ShowCorruptedMark = true, EnchantParts = {},
+    PaperDollItemLevelOutsideString = false, UpgradeArrowSize = 21,
 }
 InspectForEllesmereUICharacterDB = { statTargets = { [71] = { raid = { haste = 1800 } } } }
 QFXGearBriefDB = nil
@@ -161,6 +163,8 @@ fireAddonLoaded("QFXGearBrief")
 assert(QFXGearBriefDB.version == 2 and QFXGearBriefDB.ShowItemSlotString == true)
 fireVariablesLoaded()
 assert(QFXGearBriefDB.version == 3.0 and QFXGearBriefDB.EnableItemLevel == true)
+assert(QFXGearBriefDB.PaperDollItemLevelOutsideString == false and QFXGearBriefDB.UpgradeArrowSize == 21,
+    "saved inside placement and arrow size survive the new defaults")
 assert(QFXGearBriefDB.CharacterListGems == false and QFXGearBriefDB.InspectListGems == false
     and QFXGearBriefDB.CharacterListEnchants == false and QFXGearBriefDB.InspectListEnchants == false,
     "legacy shared gem/enchant preference must seed each list setting once")

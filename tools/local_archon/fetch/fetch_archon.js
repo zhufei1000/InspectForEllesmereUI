@@ -284,7 +284,19 @@ function browserOptions(args) {
   return options;
 }
 
-async function main(args = parseArgs(process.argv.slice(2)), browser = chromium) {
+// Edge can reload the entire crashed session before Playwright gets its first page.
+// Move only the collector's open-window records aside. Keep cookies and closed tabs.
+function resetOpenTabs(profileDir) {
+  const dir = path.join(profileDir, 'Default', 'Sessions');
+  if (!fs.existsSync(dir)) return;
+  const sessions = fs.readdirSync(dir).filter(name => /^Session_\d+$/.test(name)).sort();
+  for (const name of sessions) {
+    fs.renameSync(path.join(dir, name), path.join(dir, '..', 'CollectorLastSession.bak'));
+  }
+  if (sessions.length) console.log('已跳过上次的标签页恢复，保留采集器的登录状态。');
+}
+
+async function main(args = parseArgs(process.argv.slice(2)), browser = chromium, profileDir = PROFILE_DIR) {
   let urls = loadUrls(args);
   if (args.url) {
     if (!args.file) { console.error('--url requires --file'); process.exit(2); }
@@ -454,11 +466,26 @@ async function main(args = parseArgs(process.argv.slice(2)), browser = chromium)
 
   const pages = [];
   console.log('先用一个标签页采集首个缺页，数据和清单保存成功后再开启并发。');
-  const ctx = await browser.launchPersistentContext(PROFILE_DIR, browserOptions(args));
+  resetOpenTabs(profileDir);
+  const ctx = await browser.launchPersistentContext(profileDir, browserOptions(args));
   try {
-    pages.push(ctx.pages()[0] || await ctx.newPage());
+    const startup = ctx.pages();
+    const firstPage = startup.find(page => page.url() === 'about:blank') || startup[0] || await ctx.newPage();
+    pages.push(firstPage);
     const [first, ...rest] = pending;
-    await runBatch([first]);
+    // Edge may open a delayed new-tab page even with no restorable windows.
+    const closeExtra = page => {
+      if (page !== firstPage) return page.close().catch(err => {
+        if (!page.isClosed()) console.warn('关闭额外标签页失败：', err.message);
+      });
+    };
+    ctx.on('page', closeExtra);
+    try {
+      await Promise.all(ctx.pages().map(closeExtra));
+      await runBatch([first]);
+    } finally {
+      ctx.off('page', closeExtra);
+    }
     if (shared.stop || !confirmed.has(first.file)) {
       console.error('首个数据页采集未成功，没有打开其他标签页。');
       process.exitCode = shared.stop ? 4 : 5;
